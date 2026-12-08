@@ -230,20 +230,88 @@ dialog form { padding: 20px; }
 .toast-error { border-color: rgba(248, 113, 113, 0.6); }
 
 /* ------------------------------------------------------- responsive */
+/* Wide desktop (1181px+): the dashboard fills the window exactly.
+   Each column scrolls internally; the globe takes whatever space is left. */
+@media (min-width: 1181px) {
+  html, body { height: 100%; overflow: hidden; }
+  body { display: flex; flex-direction: column; }
+  .topbar { flex: 0 0 auto; margin-bottom: 8px; }
+  .banner { flex: 0 0 auto; }
+  .layout {
+    flex: 1 1 auto; min-height: 0; width: 100%;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .watch, .center, .right { min-height: 0; }
+  .watch { overflow-y: auto; }
+  .right { overflow-y: auto; }
+  .right > * { flex-shrink: 0; }
+  .center { overflow: hidden; }
+  .globe-wrap { flex: 3 1 0; height: auto; min-height: 260px; }
+  .analysis { flex: 2 1 0; min-height: 0; overflow-y: auto; }
+  .bottom { height: clamp(170px, 26vh, 260px); min-height: 0; display: flex; flex-direction: column; }
+  .bottom .tab-panel:not([hidden]) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+  .feed { max-height: none; }
+}
+
 @media (max-width: 1180px) {
   .layout { grid-template-columns: 220px minmax(0, 1fr); }
   .right { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
 }
+
+/* Phones: compact single column. Watchlist becomes a swipeable strip,
+   the globe gets a smaller fixed share of the screen, secondary text is hidden. */
 @media (max-width: 760px) {
-  .layout { grid-template-columns: 1fr; }
-  .right { grid-template-columns: 1fr; }
-  .globe-wrap { height: 62vh; min-height: 380px; }
-  .cond { grid-template-columns: 1fr; gap: 2px; }
-  .check { grid-template-columns: 30px 1fr; }
+  body { font-size: 13px; }
+  h2 { font-size: 14px; margin-bottom: 6px; }
+  h3 { margin-top: 10px; }
+  .hide-sm { display: none !important; }
+
+  .topbar {
+    position: relative; margin: 6px; padding: 8px 10px; gap: 8px 10px;
+    display: grid; grid-template-columns: 1fr auto; align-items: center;
+  }
+  .brand { font-size: 15px; gap: 8px; }
+  .brand-mark { width: 18px; height: 18px; }
+  .top-stats { grid-column: 1 / -1; order: 3; gap: 4px 10px; flex: none; }
+  .top-actions { gap: 6px; }
+  .top-actions .btn { padding: 6px 9px; font-size: 12px; }
+  .pill { font-size: 10px; padding: 2px 7px; }
+
+  .banner { margin: 0 6px 6px; padding: 8px 10px; font-size: 12px; }
+  .layout { gap: 8px; padding: 0 6px 6px; grid-template-columns: 1fr; }
+  .panel { padding: 10px 12px; }
+
+  .watch-list {
+    flex-direction: row; overflow-x: auto; gap: 6px; padding-bottom: 2px;
+    scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch;
+  }
+  .watch-row { flex: 0 0 auto; min-width: 124px; padding: 6px 9px; scroll-snap-align: start; }
+  .watch-px { font-size: 12px; }
+
+  .center { gap: 8px; }
+  .globe-wrap { height: 44vh; min-height: 280px; max-height: 380px; }
+  .globe-caption { left: 10px; right: 10px; bottom: 6px; font-size: 11px; gap: 4px 8px; }
+  .analysis .row .btn { padding: 6px 10px; font-size: 12px; }
+  .conditions { gap: 4px; margin-top: 6px; }
+  .cond { grid-template-columns: 1fr; gap: 1px; padding: 6px 8px; }
+  .cond-name { font-size: 12px; }
+
+  .right { grid-template-columns: 1fr; gap: 8px; }
+  .kv { padding: 3px 0; }
+  .side-toggle { margin-bottom: 6px; }
+  input { padding: 7px 9px; }
+  label { margin-bottom: 6px; }
+
+  .tabs { gap: 4px; margin-bottom: 6px; }
+  .tab { font-size: 12px; padding: 5px 8px; }
+  .feed { max-height: 170px; }
+  .bottom { min-height: 0; }
+  .check { grid-template-columns: 30px 1fr; padding: 6px 8px; }
   .check-name, .check-reason { grid-column: 2; }
-  .top-stats { gap: 10px; }
   .ev { grid-template-columns: 64px 1fr; }
   .ev-kind { display: none; }
+
+  .toasts { left: 8px; right: 8px; bottom: 8px; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }

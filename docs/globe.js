@@ -14,6 +14,10 @@ const COLORS = {
   red: new THREE.Color("#f43f5e"),
 };
 
+// The globe never stops turning, even when disconnected or in an emergency.
+// Phases can slow it or speed it up, but never below this floor.
+const MIN_MOTION = 0.45;
+
 // Speed multiplier and emphasis per backend phase.
 const PHASE_PROFILE = {
   IDLE: { speed: 1.0, scan: 0.0, edge: 0.15 },
@@ -261,8 +265,12 @@ export class NeuralGlobe {
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.camera.aspect = w / h;
-    // Keep the globe fully visible on narrow (phone) viewports.
-    this.camera.position.z = w < 520 ? 4.1 : 3.4;
+    // Frame the globe so its full orbit fits the box in both directions,
+    // on phones and on wide desktop windows alike.
+    const halfFov = THREE.MathUtils.degToRad(this.camera.fov / 2);
+    const limiting = Math.min(1, w / h);
+    const distance = 1.5 / (Math.tan(halfFov) * limiting);
+    this.camera.position.z = THREE.MathUtils.clamp(distance, 3.0, 5.0);
     this.camera.updateProjectionMatrix();
   }
 
@@ -338,18 +346,20 @@ export class NeuralGlobe {
     const p = this.profile;
     const t = this.time;
 
+    // Motion is continuous: phases adjust the speed, but it never drops below MIN_MOTION.
+    const motion = Math.max(p.speed, MIN_MOTION);
+
     // Orbital rings: independent speeds and directions.
     this.orbits.forEach((o) => {
-      const speed = o.speed * p.speed * (this.connected ? 1 : 0.4);
-      o.group.rotation.y += speed * dt;
+      o.group.rotation.y += o.speed * motion * dt;
     });
     if (this.monitoring && this.connected) {
       const a = t * 0.9;
       this.monitorDot.position.set(Math.cos(a) * 1.38, 0, Math.sin(a) * 1.38);
     }
 
-    // Globe rotation.
-    this.root.rotation.y += 0.11 * p.speed * dt * (this.connected ? 1 : 0.3);
+    // Globe rotation (always on).
+    this.root.rotation.y += 0.13 * motion * dt;
 
     // Scanning progresses node by node (illumination front).
     const scanRate = p.scan * 0.9;
