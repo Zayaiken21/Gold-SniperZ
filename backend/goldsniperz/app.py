@@ -17,6 +17,7 @@ from . import config as cfg
 from .audit import AuditLog
 from .engine import Engine, TradeRequest
 from .mt5_adapter import MT5Adapter
+from .relay import RelayStore, mount_relay
 from .risk import RiskLimits
 
 log = logging.getLogger("goldsniperz.api")
@@ -91,9 +92,10 @@ class RateLimiter:
 
 
 def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditLog | None = None,
-               start_background: bool = True) -> FastAPI:
+               start_background: bool = True, relay_store: RelayStore | None = None) -> FastAPI:
     settings = settings or cfg.Settings.from_env()
     audit = audit or AuditLog(settings.db_path)
+    relay_store = relay_store or RelayStore(settings.db_path)
     adapter = adapter or MT5Adapter(settings)
     engine = Engine(settings, adapter, audit, limits=RiskLimits())
     limiter = RateLimiter(per_minute=30)
@@ -103,7 +105,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),
-        allow_methods=["GET", "POST", "PUT"],
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Authorization", "Idempotency-Key", "Content-Type"],
         allow_credentials=False,
     )
@@ -281,6 +283,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
 
         threading.Thread(target=loop, name="mt5-heartbeat", daemon=True).start()
 
+    mount_relay(app, relay_store, owner_auth=auth)
     return app
 
 
