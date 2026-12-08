@@ -324,6 +324,90 @@ dialog form { padding: 20px; }
 
   .toasts { left: 8px; right: 8px; bottom: 8px; max-width: none; }
 }
+.gold { color: #facc15; text-shadow: 0 0 14px rgba(250, 204, 21, 0.35); }
+
+/* Phone polish: touch-friendly targets, calmer surfaces, smooth motion. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: none; }
+}
+@media (max-width: 760px) {
+  html { scroll-behavior: smooth; -webkit-tap-highlight-color: transparent; overscroll-behavior-y: contain; }
+  /* Let the single column shrink to the screen; the watchlist strip scrolls inside it. */
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .layout > *, .center > *, .right > * { min-width: 0; }
+  body {
+    background:
+      radial-gradient(120% 55% at 50% -12%, rgba(34, 211, 238, 0.18), transparent 62%),
+      radial-gradient(90% 50% at 105% 105%, rgba(167, 139, 250, 0.14), transparent 60%),
+      var(--bg);
+    background-attachment: fixed;
+  }
+  /* 16px stops iOS from zooming the page when a field is focused. */
+  input { font-size: 16px; min-height: 44px; }
+
+  .topbar {
+    border-radius: 18px; margin: 8px;
+    background: rgba(10, 16, 38, 0.8);
+    box-shadow: 0 14px 30px -18px #000, inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+  .brand { font-size: 16px; font-weight: 700; }
+  .brand-name b {
+    background: linear-gradient(90deg, var(--cyan), var(--violet));
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .brand-mark { width: 20px; height: 20px; }
+  .top-actions .btn { min-height: 40px; border-radius: 12px; }
+  #emergency-btn { font-size: 11px; letter-spacing: 0.06em; }
+
+  .btn { min-height: 44px; border-radius: 12px; transition: transform 0.15s ease, background 0.25s ease, border-color 0.25s ease; }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn-primary { min-height: 46px; font-weight: 700; }
+  .side-toggle .btn { min-height: 48px; font-weight: 700; letter-spacing: 0.05em; }
+
+  .watch-row {
+    min-width: 140px; border-radius: 16px; padding: 8px 10px;
+    background: linear-gradient(160deg, rgba(15, 23, 42, 0.85), rgba(2, 6, 23, 0.5));
+    transition: border-color 0.25s ease, box-shadow 0.25s ease;
+  }
+  .watch-row.active {
+    border-color: rgba(34, 211, 238, 0.6);
+    background: linear-gradient(160deg, rgba(34, 211, 238, 0.2), rgba(2, 6, 23, 0.55));
+    box-shadow: 0 0 22px -10px rgba(34, 211, 238, 0.6);
+  }
+
+  .globe-wrap { height: 48vh; min-height: 320px; max-height: 440px; border-radius: 22px; }
+  .globe-wrap::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(5, 8, 22, 0.75) 100%);
+  }
+  .globe-caption {
+    left: 0; right: 0; bottom: 0; z-index: 1; padding: 30px 14px 12px; gap: 6px 10px;
+    background: linear-gradient(transparent, rgba(5, 8, 22, 0.85));
+  }
+
+  .panel { border-radius: 18px; padding: 14px; animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+  .glass { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 16px 34px -22px rgba(0, 0, 0, 0.9); }
+  .cond { border-radius: 14px; }
+  .pos { border-radius: 14px; }
+  .tabs {
+    flex-wrap: nowrap; overflow-x: auto; margin: 0 -4px 8px; padding: 2px 4px 4px;
+    scrollbar-width: none; scroll-snap-type: x proximity;
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tab {
+    white-space: nowrap; min-height: 38px; border-radius: 999px; padding: 6px 14px; scroll-snap-align: start;
+    transition: color 0.25s ease, background 0.25s ease, border-color 0.25s ease;
+  }
+  .tab.active {
+    color: var(--cyan); border-color: rgba(34, 211, 238, 0.45);
+    background: rgba(34, 211, 238, 0.1); box-shadow: 0 0 16px -6px rgba(34, 211, 238, 0.5);
+  }
+  .toast { border-radius: 14px; }
+  dialog { width: calc(100vw - 24px); }
+  dialog form { padding: 18px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
