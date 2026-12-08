@@ -1,0 +1,6 @@
+backend/.env
+backend/*.sqlite3
+*.sqlite3
+__pycache__/
+.pytest_cache/
+.venv/
