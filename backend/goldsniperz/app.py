@@ -19,7 +19,7 @@ from .engine import Engine, TradeRequest
 from .mt5_adapter import MT5Adapter
 from .risk import RiskLimits
 
-log = logging.getLogger("neurotrader.api")
+log = logging.getLogger("goldsniperz.api")
 SYMBOL_PATTERN = r"^[A-Za-z0-9.]{3,12}$"
 
 
@@ -98,7 +98,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     engine = Engine(settings, adapter, audit, limits=RiskLimits())
     limiter = RateLimiter(per_minute=30)
 
-    app = FastAPI(title="NeuroTrader 369 API", version="0.2.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title="Gold SniperZ API", version="0.2.0", docs_url=None, redoc_url=None)
     app.state.engine = engine
     app.add_middleware(
         CORSMiddleware,
@@ -134,7 +134,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     # ---------------------------------------------------------- public
     @app.get("/api/health")
     def health():
-        return {"ok": True, "service": "neurotrader-369", "time": time.time()}
+        return {"ok": True, "service": "gold-sniperz", "time": time.time()}
 
     # ---------------------------------------------------------- read-only
     @app.get("/api/status", dependencies=[Depends(auth)])
@@ -253,7 +253,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
             await socket.send_json({"type": "error", "detail": "unauthorised"})
             await socket.close(code=4401)
             return
-        await socket.send_json({"type": "hello", "service": "neurotrader-369"})
+        await socket.send_json({"type": "hello", "service": "gold-sniperz"})
         last_seq = 0
         last_status = 0.0
         try:
@@ -285,5 +285,5 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
 
 
 def get_app() -> FastAPI:
-    """Entry point for `uvicorn neurotrader.app:get_app --factory`."""
+    """Entry point for `uvicorn goldsniperz.app:get_app --factory`."""
     return create_app()

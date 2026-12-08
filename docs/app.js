@@ -1,4 +1,4 @@
-// NeuroTrader 369 — dashboard controller.
+// Gold SniperZ — dashboard controller.
 // Rules for this file:
 //  * All server-supplied text is inserted with textContent, never innerHTML.
 //  * The token is kept in sessionStorage only and never written to the repository.

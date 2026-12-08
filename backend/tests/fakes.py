@@ -2,9 +2,9 @@
 uses MT5Adapter. They let the safety rules be exercised without a broker."""
 from __future__ import annotations
 
-from neurotrader.mt5_adapter import CONNECTED, DISCONNECTED, Quote
-from neurotrader.risk import SymbolSpec
-from neurotrader.strategy import Candle
+from goldsniperz.mt5_adapter import CONNECTED, DISCONNECTED, Quote
+from goldsniperz.risk import SymbolSpec
+from goldsniperz.strategy import Candle
 
 GOLD = SymbolSpec(
     name="XAUUSD", digits=2, point=0.01, tick_size=0.01, tick_value=1.0,

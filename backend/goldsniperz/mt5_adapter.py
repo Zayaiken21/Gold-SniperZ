@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from .risk import SymbolSpec
 from .strategy import Candle
 
-log = logging.getLogger("neurotrader.mt5")
+log = logging.getLogger("goldsniperz.mt5")
 
 CONNECTED = "CONNECTED"
 DISCONNECTED = "DISCONNECTED"
@@ -302,7 +302,7 @@ class MT5Adapter:
             "price": tick.bid if side == "BUY" else tick.ask,
             "deviation": deviation,
             "magic": self._magic,
-            "comment": "NT369 close",
+            "comment": "GoldSniperZ close",
             "type_time": mt5.ORDER_TIME_GTC,
             "type_filling": mt5.ORDER_FILLING_IOC,
         }

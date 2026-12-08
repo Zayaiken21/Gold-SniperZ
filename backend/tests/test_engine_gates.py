@@ -4,12 +4,12 @@ from datetime import datetime, timezone
 
 import pytest
 
-from neurotrader import config as cfg
-from neurotrader.audit import AuditLog
-from neurotrader.engine import Engine, TradeRequest, _stats
-from neurotrader.risk import RiskLimits
-from neurotrader.strategy import Condition, Signal
-from neurotrader.verification import FAILED, run_checks, CHECK_NAMES
+from goldsniperz import config as cfg
+from goldsniperz.audit import AuditLog
+from goldsniperz.engine import Engine, TradeRequest, _stats
+from goldsniperz.risk import RiskLimits
+from goldsniperz.strategy import Condition, Signal
+from goldsniperz.verification import FAILED, run_checks, CHECK_NAMES
 from tests.fakes import FakeAdapter
 
 WED_10_UTC = int(datetime(2026, 12, 9, 10, 0, tzinfo=timezone.utc).timestamp())

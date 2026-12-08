@@ -2,8 +2,8 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from neurotrader.app import create_app
-from neurotrader.audit import AuditLog
+from goldsniperz.app import create_app
+from goldsniperz.audit import AuditLog
 from tests.fakes import FakeAdapter
 from tests.test_engine_gates import make_settings
 

@@ -1,4 +1,4 @@
-// NeuroTrader 369 — central neural globe.
+// Gold SniperZ — central neural globe.
 // The globe never decides on its own that something happened. app.js calls
 // setPhase() and pulse() only in response to backend events, so every animation
 // corresponds to a real operation (see README, "Globe ↔ backend mapping").

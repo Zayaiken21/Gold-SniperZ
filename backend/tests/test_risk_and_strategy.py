@@ -2,8 +2,8 @@ from datetime import datetime, timezone
 
 import pytest
 
-from neurotrader.risk import RiskLimits, lot_on_step, reward_to_risk, side_levels_valid, size_position
-from neurotrader.strategy import Candle, detect_bos, detect_fvg, evaluate, session_flags, swing_points
+from goldsniperz.risk import RiskLimits, lot_on_step, reward_to_risk, side_levels_valid, size_position
+from goldsniperz.strategy import Candle, detect_bos, detect_fvg, evaluate, session_flags, swing_points
 from tests.fakes import GOLD, long_setup_candles
 
 

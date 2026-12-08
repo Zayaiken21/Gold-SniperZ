@@ -67,7 +67,7 @@ class Settings:
             cors_origins=_list("NT369_CORS_ORIGINS", ("http://localhost:8080",)),
             startup_mode=startup_mode,
             allow_live_trading=_bool("NT369_ALLOW_LIVE_TRADING", False),
-            db_path=os.getenv("NT369_DB_PATH", "neurotrader.sqlite3"),
+            db_path=os.getenv("NT369_DB_PATH", "goldsniperz.sqlite3"),
             authorization_minutes_max=int(os.getenv("NT369_AUTH_MINUTES_MAX", "60")),
             watchlist=_list("NT369_WATCHLIST", DEFAULT_WATCHLIST),
             allowed_account_logins=_list("NT369_ALLOWED_LOGINS", ()),

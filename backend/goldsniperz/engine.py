@@ -102,7 +102,7 @@ class Engine:
         self._events: deque = deque(maxlen=1000)
         self._seq = 0
         self._last_status = None
-        self.emit("system", f"NeuroTrader 369 started in {self.mode}", phase="IDLE")
+        self.emit("system", f"Gold SniperZ started in {self.mode}", phase="IDLE")
 
     def _now(self) -> int:
         return int(self._clock())
@@ -460,7 +460,7 @@ class Engine:
                                    "target": ctx.target, "deviation": deviation})
         try:
             result = self.adapter.send_market_order(req.side, req.symbol, sizing.lot, ctx.stop, ctx.target,
-                                                    deviation, f"NT369 {op_id[:8]}")
+                                                    deviation, f"GoldSniperZ {op_id[:8]}")
         except Exception as exc:  # the outcome is UNKNOWN: never retry blindly
             response = {"status": "UNKNOWN_RECONCILE_REQUIRED", "reason": str(exc), "op_id": op_id}
             self.audit.record("broker_response", op_id=op_id, symbol=req.symbol, mode="LIVE",
