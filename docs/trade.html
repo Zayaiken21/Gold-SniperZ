@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Trade · Gold SniperZ</title>
+  <meta name="theme-color" content="#050816" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="trade-page" style="margin:0;background:#050816;color:#f8fafc;font-family:system-ui,sans-serif">
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <header class="topbar trade-top">
+    <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name"><span class="gold">Gold</span> <b>SniperZ</b></span></a>
+    <nav class="top-actions">
+      <a class="btn" href="index.html">Dashboard</a>
+      <button id="signout-btn" class="btn" type="button" hidden>Sign out</button>
+    </nav>
+  </header>
+
+  <main class="trade-layout">
+    <section class="panel glass notice">
+      <h2>Before you trade</h2>
+      <ul class="plain">
+        <li>We never ask for or store your broker password. Your login stays in MetaTrader 5 on your own computer.</li>
+        <li>Orders are sent to <b>your</b> MetaTrader 5, and only while that computer is on and the relay is running.</li>
+        <li>Check your positions in the MetaTrader 5 mobile app. This page shows order status only.</li>
+        <li>Trading carries risk of loss. Use a demo account first.</li>
+      </ul>
+    </section>
+
+    <section class="panel glass" id="server-panel">
+      <h2>Server</h2>
+      <label class="field">
+        <span>Server address</span>
+        <input id="api-input" type="url" inputmode="url" autocomplete="off" placeholder="https://your-server.example.com" />
+      </label>
+      <button id="save-api" class="btn" type="button">Save address</button>
+      <p class="muted small" id="api-note"></p>
+    </section>
+
+    <section class="panel glass" id="auth-panel" hidden>
+      <div class="side-toggle" role="tablist">
+        <button id="tab-login" class="btn active" type="button">Sign in</button>
+        <button id="tab-register" class="btn" type="button">Create account</button>
+      </div>
+      <form id="auth-form" autocomplete="on">
+        <label class="field"><span>Email</span>
+          <input id="auth-email" name="email" type="email" autocomplete="username" required /></label>
+        <label class="field"><span>Password (12+ characters)</span>
+          <input id="auth-password" name="password" type="password" minlength="12" autocomplete="current-password" required /></label>
+        <button id="auth-submit" class="btn btn-primary" type="submit">Sign in</button>
+        <p class="error" id="auth-error" role="alert"></p>
+      </form>
+    </section>
+
+    <section class="panel glass" id="account-panel" hidden>
+      <h2>Your relay</h2>
+      <div class="kv"><span>Computer</span><b id="device-state">—</b></div>
+      <div class="kv"><span>Relay</span><b id="relay-state">—</b></div>
+      <div class="kv"><span>Signed in as</span><b id="who">—</b></div>
+      <div class="row">
+        <button id="pause-btn" class="btn" type="button">Pause my relay</button>
+      </div>
+      <p class="muted small" id="halt-note" hidden>The operator has paused order intake for everyone.</p>
+    </section>
+
+    <section class="panel glass" id="device-panel" hidden>
+      <h2>Connect your computer</h2>
+      <p class="muted small">Create a device key, then paste it into the Gold SniperZ EA in MetaTrader 5 (input <code>DeviceKey</code>). It is shown once.</p>
+      <div class="row">
+        <button id="new-device-btn" class="btn btn-primary" type="button">Create device key</button>
+      </div>
+      <pre class="key-box" id="key-box" hidden></pre>
+      <ul class="device-list" id="device-list"></ul>
+    </section>
+
+    <section class="panel glass" id="ticket-panel" hidden>
+      <h2>Order ticket</h2>
+      <form id="ticket-form">
+        <label class="field"><span>Symbol</span>
+          <input id="t-symbol" value="XAUUSD" maxlength="12" autocomplete="off" required /></label>
+        <div class="side-toggle" role="radiogroup" aria-label="Side">
+          <button type="button" class="btn side-buy active" data-side="BUY">BUY</button>
+          <button type="button" class="btn side-sell" data-side="SELL">SELL</button>
+        </div>
+        <div class="grid-3">
+          <label class="field"><span>Lots</span><input id="t-volume" type="number" step="0.01" min="0.01" value="0.01" required /></label>
+          <label class="field"><span>Stop-loss</span><input id="t-sl" type="number" step="0.01" required /></label>
+          <label class="field"><span>Take-profit</span><input id="t-tp" type="number" step="0.01" required /></label>
+        </div>
+        <button id="send-btn" class="btn btn-primary" type="submit">Send to my MT5</button>
+        <p class="error" id="ticket-error" role="alert"></p>
+      </form>
+    </section>
+
+    <section class="panel glass" id="orders-panel" hidden>
+      <h2>Recent orders</h2>
+      <ul class="orders" id="orders"></ul>
+      <p class="muted small">If an order shows <b>UNKNOWN</b>, check your MetaTrader 5 history before sending it again. It is never resent automatically.</p>
+    </section>
+  </main>
+
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script type="module" src="trade.js"></script>
+</body>
+</html>
