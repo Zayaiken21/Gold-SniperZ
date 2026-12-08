@@ -55,19 +55,34 @@ Check it: open `http://127.0.0.1:8000/api/health` in a browser. You should see `
 
 Keep the server bound to `127.0.0.1`. Only the tunnel below should reach it.
 
-## 5. HTTPS for GitHub Pages
+## 5. Permanent HTTPS for GitHub Pages
 
-GitHub Pages is served over HTTPS, so the backend must be too. Cloudflare Tunnel does this
-without opening router ports.
+GitHub Pages is served over HTTPS, so the backend must be too. Use a **named** Cloudflare
+Tunnel with a domain you own. Its address stays the same across restarts. (The quick
+`trycloudflare.com` tunnel changes every time, so don't use it for daily work.)
 
-Quick test (the address changes each time you restart it):
+You need a domain added to a free Cloudflare account (for example `yourdomain.com`).
 
-```powershell
-cloudflared tunnel --url http://127.0.0.1:8000
-```
+1. In Cloudflare Zero Trust, go to **Networks > Tunnels > Create a tunnel**, choose
+   **Cloudflared**, and name it `gold-sniperz`.
+2. Copy the install command it shows. It contains a token. Run it in PowerShell
+   (this installs `cloudflared` as a Windows service that starts with the PC):
+   ```powershell
+   cloudflared service install <YOUR-TUNNEL-TOKEN>
+   ```
+3. Under **Public hostnames**, add `api.yourdomain.com` and point it to
+   `http://127.0.0.1:8000`.
+4. Start the backend (step 4). Check `https://api.yourdomain.com/api/health` in a browser.
 
-For a permanent address, create a named tunnel in Cloudflare Zero Trust and point a hostname
-you own at `http://127.0.0.1:8000`. A permanent hostname is needed for daily use.
+Keep the backend on `127.0.0.1`. Only the tunnel should reach it, so don't open any router ports.
+
+**ngrok alternative:** a reserved domain (a permanent address) needs a paid ngrok plan.
+Run `ngrok http 8000 --domain=your-name.ngrok.app`, and set it up as a Windows service as well.
+
+**Keeping the address private:** the backend address is entered only in the owner's own
+browser Settings. It isn't in the repository or the public site. The public health check
+(`/api/health`) returns only the service name. Every owner route needs your operator token,
+and every relay route needs a signed-in user or a device key.
 
 ## 6. Connect the dashboard
 
