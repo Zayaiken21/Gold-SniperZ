@@ -91,11 +91,12 @@ def test_bos_requires_close_beyond_prior_swing():
     assert bos is not None and bos["direction"] == "BUY"
 
 
-def test_unimplemented_condition_blocks_signal():
+def test_structure_condition_without_break_is_not_met():
     candles = {"M15": [Candle(i, 1, 2, 0.5, 1.5) for i in range(30)], "H4": [], "D1": []}
-    sig = evaluate("XAUUSD", "M15", "H4", candles, frozenset({"MSS"}), ts(10))
+    sig = evaluate("XAUUSD", "M15", "H4", candles, frozenset({"MSS", "ORDER_BLOCK", "LIQUIDITY_SWEEP"}), ts(10))
     assert sig.valid is False
-    assert sig.conditions and sig.conditions[0].met is None
+    assert [c.name for c in sig.conditions] == ["MSS", "ORDER_BLOCK", "LIQUIDITY_SWEEP"]
+    assert all(c.met is False for c in sig.conditions)
 
 
 def test_missing_data_is_not_reported_as_met():

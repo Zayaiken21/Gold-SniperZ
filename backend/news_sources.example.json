@@ -1,0 +1,28 @@
+[
+  {
+    "name": "economic-calendar",
+    "url": "https://example.com/api/calendar?key={key}",
+    "api_key_env": "NEWS_CALENDAR_KEY",
+    "items_path": "events",
+    "title": "title",
+    "time": "time",
+    "impact": "impact",
+    "currency": "currency",
+    "poll_seconds": 600,
+    "max_calls_per_minute": 1,
+    "max_calls_per_day": 100
+  },
+  {
+    "name": "headlines",
+    "url": "https://example.com/api/headlines?key={key}",
+    "api_key_env": "NEWS_HEADLINES_KEY",
+    "items_path": "articles",
+    "title": "headline",
+    "time": "published_at",
+    "impact": "impact",
+    "currency": "currency",
+    "poll_seconds": 300,
+    "max_calls_per_minute": null,
+    "max_calls_per_day": null
+  }
+]

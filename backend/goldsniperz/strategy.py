@@ -18,8 +18,11 @@ IMPLEMENTED = {
     "PREV_DAY_HL",
     "SESSION",
     "MTF_CONFIRMATION",
+    "MSS",
+    "ORDER_BLOCK",
+    "LIQUIDITY_SWEEP",
 }
-NOT_IMPLEMENTED = {"MSS", "ORDER_BLOCK", "LIQUIDITY_SWEEP"}
+NOT_IMPLEMENTED: set[str] = set()
 ALL_CONDITIONS = tuple(sorted(IMPLEMENTED | NOT_IMPLEMENTED))
 DEFAULT_ENABLED = frozenset(
     {"MARKET_STRUCTURE", "BOS", "FVG", "PREMIUM_DISCOUNT", "PREV_DAY_HL", "SESSION", "MTF_CONFIRMATION"}
@@ -257,6 +260,40 @@ def evaluate(
     else:
         mtf_met, mtf_detail = None, f"No {htf_tf} candles available"
     add("MTF_CONFIRMATION", mtf_met, mtf_detail)
+
+    # Structure detectors from smc.py. Imported here to avoid a circular import.
+    from .smc import detect_mss, detect_order_block, detect_sweep, liquidity_levels
+
+    if direction is not None and primary:
+        mss = detect_mss(primary)
+        add("MSS", bool(mss) and mss["direction"] == direction,
+            f"{mss['direction']} shift through {mss['level']:.5f} after {mss['trend_before']} structure"
+            if mss else f"No market structure shift on {primary_tf} in the last 60 bars")
+
+        ob = detect_order_block(primary, direction)
+        if ob is None:
+            ob_met, ob_detail = False, f"No unmitigated {direction} order block on {primary_tf}"
+        elif ob["in_zone"]:
+            ob_met = True
+            ob_detail = f"Price inside {direction} order block {ob['zone_low']:.5f}-{ob['zone_high']:.5f}"
+        else:
+            ob_met = False
+            ob_detail = f"{direction} order block {ob['zone_low']:.5f}-{ob['zone_high']:.5f} not reached yet"
+        add("ORDER_BLOCK", ob_met, ob_detail)
+
+        extra_h = [prev["high"]] if prev else None
+        extra_l = [prev["low"]] if prev else None
+        sweep = detect_sweep(primary, liquidity_levels(primary, extra_highs=extra_h, extra_lows=extra_l))
+        if sweep is None:
+            sw_met, sw_detail = False, f"No liquidity sweep on {primary_tf} in the last 5 bars"
+        else:
+            sw_met = sweep["direction"] == direction
+            sw_detail = (f"Swept {sweep['side'].replace('_', ' ').lower()} at {sweep['level']:.5f} "
+                         f"and closed back: {sweep['direction']}")
+        add("LIQUIDITY_SWEEP", sw_met, sw_detail)
+    else:
+        for name in ("MSS", "ORDER_BLOCK", "LIQUIDITY_SWEEP"):
+            add(name, False, "Needs a break of structure first")
 
     for name in sorted(enabled & NOT_IMPLEMENTED):
         add(name, None, "Not implemented in this build; signals are blocked while this is enabled")

@@ -4,8 +4,11 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+import os
+import re
 import threading
 import time
+from pathlib import Path
 from collections import defaultdict, deque
 from typing import Literal, Optional
 
@@ -17,6 +20,7 @@ from . import config as cfg
 from .audit import AuditLog
 from .engine import Engine, TradeRequest
 from .mt5_adapter import MT5Adapter
+from .news import NewsService, load_sources
 from .relay import RelayStore, mount_relay
 from .risk import RiskLimits
 
@@ -97,7 +101,9 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     audit = audit or AuditLog(settings.db_path)
     relay_store = relay_store or RelayStore(settings.db_path)
     adapter = adapter or MT5Adapter(settings)
-    engine = Engine(settings, adapter, audit, limits=RiskLimits())
+    news_path = Path(os.getenv("NT369_NEWS_SOURCES", str(Path(__file__).resolve().parent.parent / "news_sources.json")))
+    news = NewsService(load_sources(news_path))
+    engine = Engine(settings, adapter, audit, limits=RiskLimits(), news=news)
     limiter = RateLimiter(per_minute=30)
 
     app = FastAPI(title="Gold SniperZ API", version="0.2.0", docs_url=None, redoc_url=None)
@@ -279,9 +285,30 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
                     engine.tick()
                 except Exception:  # keep the verifier alive
                     log.exception("connection tick failed")
+                try:
+                    news.poll_due()
+                except Exception:
+                    log.exception("news poll failed")
                 time.sleep(5)
 
         threading.Thread(target=loop, name="mt5-heartbeat", daemon=True).start()
+
+    @app.get("/api/news/status", dependencies=[Depends(auth)])
+    def news_status():
+        return {"sources": news.public_status(), "items_cached": len(news.items)}
+
+    @app.post("/api/news/poll", dependencies=[Depends(write_guard)])
+    def news_poll():
+        return {"results": news.poll_due()}
+
+    @app.get("/api/news/blocked/{symbol}", dependencies=[Depends(auth)])
+    def news_blocked(symbol: str):
+        if not re.fullmatch(SYMBOL_PATTERN[1:-1], symbol):
+            raise HTTPException(status_code=422, detail="Invalid symbol")
+        hit = news.blocked(symbol.upper())
+        return {"blocked": hit is not None,
+                "event": None if hit is None else {"title": hit.title, "currency": hit.currency,
+                                                   "time": hit.time, "source": hit.source}}
 
     mount_relay(app, relay_store, owner_auth=auth)
     return app

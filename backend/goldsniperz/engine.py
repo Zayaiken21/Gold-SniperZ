@@ -21,7 +21,22 @@ from datetime import datetime, timezone
 from . import config as cfg
 from .audit import AuditLog
 from .risk import LotSizing, RiskLimits, lot_on_step, reward_to_risk, size_position
+from .smc import read_timeframes
 from .strategy import ALL_CONDITIONS, DEFAULT_ENABLED, Signal, evaluate, session_flags
+
+STRUCTURE_TIMEFRAMES = ("H1", "M15", "M5", "M1")
+
+
+def _jsonable(value):
+    """Turn the dataclass-based structure read into plain dicts and lists for the API."""
+    if isinstance(value, dict):
+        return {k: _jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(v) for v in value]
+    if hasattr(value, "__dataclass_fields__"):
+        return {k: _jsonable(getattr(value, k)) for k in value.__dataclass_fields__}
+    return value
+
 from .verification import TradeContext, run_checks, summarise
 
 LIVE_PHRASE = "I AUTHORIZE LIVE TRADING"
@@ -81,9 +96,10 @@ class TradeRequest:
 class Engine:
     def __init__(self, settings: cfg.Settings, adapter, audit: AuditLog,
                  limits: RiskLimits | None = None, primary_tf: str = "M15", htf_tf: str = "H4",
-                 clock=None):
+                 clock=None, news=None):
         self.settings = settings
         self.adapter = adapter
+        self.news = news  # optional NewsService: blocks new entries around high-impact releases
         self.audit = audit
         self._clock = clock or time.time
         self.limits = limits or RiskLimits()
@@ -235,6 +251,10 @@ class Engine:
                 self.htf_tf: self.adapter.candles(symbol, self.htf_tf, 300),
                 "D1": self.adapter.candles(symbol, "D1", 10),
             }
+            # Structure is read on each timeframe separately: H1, M15, M5, M1.
+            for extra in STRUCTURE_TIMEFRAMES:
+                if extra not in candles:
+                    candles[extra] = self.adapter.candles(symbol, extra, 300)
             self.emit("market_data", f"Market data received for {symbol}", phase="ANALYZING",
                       data={"bars": {k: len(v) for k, v in candles.items()}})
             if not candles[tf]:
@@ -250,7 +270,8 @@ class Engine:
             self.audit.record("strategy_evaluated", symbol=symbol, mode=self.mode,
                               result="valid" if sig.valid else "no_signal", payload=sig.to_dict())
             self.agent_status = "Signal valid" if sig.valid else "No valid signal"
-            return {"ok": True, "signal": sig.to_dict()}
+            structure = read_timeframes({k: candles[k] for k in STRUCTURE_TIMEFRAMES if candles.get(k)})
+            return {"ok": True, "signal": sig.to_dict(), "structure": _jsonable(structure)}
 
     # ----------------------------------------------------------------- trading
     def _open_positions_for_mode(self) -> list[dict]:
@@ -416,6 +437,12 @@ class Engine:
             if self.emergency:
                 return self._reject("Emergency stop is active: new entries are blocked.",
                                     op_id=op_id, symbol=req.symbol)
+            if self.news is not None:
+                release = self.news.blocked(req.symbol, self._now())
+                if release is not None:
+                    return self._reject(f"High-impact news window: {release.title} ({release.currency}). "
+                                        "New entries are blocked around scheduled releases.",
+                                        op_id=op_id, symbol=req.symbol)
             if self.mode == cfg.LIVE:
                 if not self.live_authorized():
                     self._drop_expired_live()

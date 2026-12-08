@@ -295,3 +295,18 @@ def test_http_order_without_device_is_conflict(client):
 def test_owner_halt_needs_operator_token(client):
     assert client.put("/api/relay/halt", json={"halted": True}).status_code == 401
     assert client.put("/api/relay/halt", json={"halted": True}, headers=OWNER).json()["halted"] is True
+
+
+def test_env_file_is_loaded_without_overriding_real_variables(tmp_path, monkeypatch):
+    from goldsniperz.config import load_env_file
+    env = tmp_path / ".env"
+    env.write_text('# comment\nGS_TEST_NEW=hello\nGS_TEST_SET=from-file\nGS_TEST_QUOTED="quoted value"\n', encoding="utf-8")
+    monkeypatch.setenv("GS_TEST_SET", "from-shell")
+    monkeypatch.delenv("GS_TEST_NEW", raising=False)
+    monkeypatch.delenv("GS_TEST_QUOTED", raising=False)
+    loaded = load_env_file(env)
+    import os
+    assert os.environ["GS_TEST_NEW"] == "hello"
+    assert os.environ["GS_TEST_SET"] == "from-shell"
+    assert os.environ["GS_TEST_QUOTED"] == "quoted value"
+    assert "GS_TEST_SET" not in loaded

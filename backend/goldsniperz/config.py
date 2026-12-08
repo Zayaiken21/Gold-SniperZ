@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from pathlib import Path
 
 ANALYSIS_ONLY = "ANALYSIS_ONLY"
 PAPER = "PAPER"
@@ -32,6 +33,34 @@ def _list(name: str, default: tuple = ()) -> tuple:
     return tuple(part.strip() for part in raw.split(",") if part.strip())
 
 
+DEFAULT_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"
+
+
+def load_env_file(path: Path | None = None) -> list[str]:
+    """Load KEY=VALUE lines from a .env file into os.environ.
+
+    Real environment variables always win, so a value set in the shell or the
+    service manager is never overridden by the file. Returns the names loaded.
+    """
+    path = path or Path(os.getenv("GS_ENV_FILE", str(DEFAULT_ENV_FILE)))
+    if not path.is_file():
+        return []
+    loaded = []
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+            value = value[1:-1]
+        if key and key not in os.environ:
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
+
 @dataclass(frozen=True)
 class Settings:
     api_token: str
@@ -51,6 +80,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
+        load_env_file()
         token = os.getenv("NT369_API_TOKEN", "")
         if len(token) < 24:
             raise RuntimeError("NT369_API_TOKEN must be set to at least 24 characters.")
