@@ -16,7 +16,9 @@ const COLORS = {
 
 // The globe never stops turning, even when disconnected or in an emergency.
 // Phases can slow it or speed it up, but never below this floor.
-const MIN_MOTION = 0.45;
+const MIN_MOTION = 0.9;
+// Global tempo multiplier for rings, globe spin, scan front and signal particles.
+const SPEED_BOOST = 1.6;
 
 // Speed multiplier and emphasis per backend phase.
 const PHASE_PROFILE = {
@@ -35,7 +37,7 @@ const PHASE_PROFILE = {
 };
 
 export class NeuralGlobe {
-  constructor(container, { nodeCount = 520, particleCount = 56 } = {}) {
+  constructor(container, { nodeCount = 520, particleCount = 120 } = {}) {
     this.container = container;
     this.connected = false;
     this.phase = "IDLE";
@@ -71,6 +73,7 @@ export class NeuralGlobe {
     this._buildShell();
     this._buildRings();
     this._buildAtmosphere();
+    this._buildStars(420);
 
     this._resizeObserver = new ResizeObserver(() => this.resize());
     this._resizeObserver.observe(container);
@@ -101,6 +104,8 @@ export class NeuralGlobe {
       positions.set([n.x * radius, n.y * radius, n.z * radius], i * 3);
     }
     this.nodeNormals = normals;
+    // Each node is tinted from violet (bottom) to cyan (top) for a layered, neural look.
+    this.nodeTints = normals.map((n) => COLORS.violet.clone().lerp(COLORS.cyan, (n.y + 1) / 2));
     this.nodeBase = new Float32Array(count);
     this.nodeLevel = new Float32Array(count);
     this.nodeTarget = new Float32Array(count);
@@ -114,7 +119,7 @@ export class NeuralGlobe {
     this.nodeColors = colors;
     this.nodePoints = new THREE.Points(
       geom,
-      new THREE.PointsMaterial({ size: 0.028, vertexColors: true, transparent: true, opacity: 0.95,
+      new THREE.PointsMaterial({ size: 0.05, vertexColors: true, map: this._glowTexture(), transparent: true, opacity: 0.95,
         depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true }),
     );
     this.root.add(this.nodePoints);
@@ -176,7 +181,7 @@ export class NeuralGlobe {
     this.particlePositions = positions;
     this.particlePoints = new THREE.Points(
       geom,
-      new THREE.PointsMaterial({ size: 0.035, color: COLORS.cyan, transparent: true, opacity: 0.9,
+      new THREE.PointsMaterial({ size: 0.07, color: COLORS.cyan, map: this._glowTexture(), transparent: true, opacity: 0.95,
         depthWrite: false, blending: THREE.AdditiveBlending }),
     );
     this.root.add(this.particlePoints);
@@ -255,6 +260,40 @@ export class NeuralGlobe {
       depthWrite: false, blending: THREE.AdditiveBlending }));
     this.atmosphere.scale.set(3.6, 3.6, 1);
     this.scene.add(this.atmosphere);
+  }
+
+  // Soft round sprite used by every point so nodes and signals glow instead of looking square.
+  _glowTexture() {
+    if (this._glowTex) return this._glowTex;
+    const size = 64;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    const g = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.25, "rgba(255,255,255,0.75)");
+    g.addColorStop(0.55, "rgba(255,255,255,0.18)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+    this._glowTex = new THREE.CanvasTexture(canvas);
+    return this._glowTex;
+  }
+
+  // Distant background starfield: cosmetic depth only, not tied to any backend data.
+  _buildStars(count) {
+    const positions = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const dir = this._randomDir();
+      const r = 12 + Math.random() * 12;
+      positions.set([dir.x * r, dir.y * r, dir.z * r], i * 3);
+    }
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    this.stars = new THREE.Points(geom, new THREE.PointsMaterial({ size: 0.09, color: COLORS.white,
+      map: this._glowTexture(), transparent: true, opacity: 0.5, depthWrite: false,
+      blending: THREE.AdditiveBlending, sizeAttenuation: true }));
+    this.scene.add(this.stars);
   }
 
   // ------------------------------------------------------------- public API
@@ -347,7 +386,7 @@ export class NeuralGlobe {
     const t = this.time;
 
     // Motion is continuous: phases adjust the speed, but it never drops below MIN_MOTION.
-    const motion = Math.max(p.speed, MIN_MOTION);
+    const motion = Math.max(p.speed, MIN_MOTION) * SPEED_BOOST;
 
     // Orbital rings: independent speeds and directions.
     this.orbits.forEach((o) => {
@@ -360,9 +399,10 @@ export class NeuralGlobe {
 
     // Globe rotation (always on).
     this.root.rotation.y += 0.13 * motion * dt;
+    this.stars.rotation.y += 0.02 * motion * dt;
 
     // Scanning progresses node by node (illumination front).
-    const scanRate = p.scan * 0.9;
+    const scanRate = p.scan * 1.4;
     this.scanLevel = (this.scanLevel + scanRate * dt) % (this.nodeCount + 80);
     const front = Math.floor(this.scanLevel);
 
@@ -404,7 +444,7 @@ export class NeuralGlobe {
     for (let i = 0; i < this.nodeCount; i++) {
       this.nodeLevel[i] += (this.nodeTarget[i] - this.nodeLevel[i]) * ease;
       const lvl = Math.min(1.4, this.nodeLevel[i]);
-      const c = this.connected ? COLORS.cyan : COLORS.dim;
+      const c = this.connected ? this.nodeTints[i] : COLORS.dim;
       const mix = this.emergency && this.connected ? COLORS.red : c;
       this.nodeColors[i * 3] = mix.r * lvl;
       this.nodeColors[i * 3 + 1] = mix.g * lvl;
@@ -430,7 +470,7 @@ export class NeuralGlobe {
     if (this.connected) {
       for (let i = 0; i < this.particles.length; i++) {
         const pr = this.particles[i];
-        pr.t += pr.speed * p.speed * dt * pr.dir;
+        pr.t += pr.speed * motion * 1.4 * dt * pr.dir;
         if (pr.t > 1 || pr.t < 0) {
           pr.t = pr.t > 1 ? 0 : 1;
           pr.edge = Math.floor(Math.random() * this.edges.length);

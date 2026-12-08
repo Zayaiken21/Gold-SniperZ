@@ -40,6 +40,16 @@ body {
     linear-gradient(90deg, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
   background-size: 48px 48px;
   mask-image: radial-gradient(ellipse at center, #000 40%, transparent 85%);
+  animation: grid-drift 6s linear infinite;
+}
+@keyframes grid-drift { to { background-position: 48px 48px; } }
+@keyframes halo {
+  0%, 100% { box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.06), 0 0 28px -8px rgba(34, 211, 238, 0.22); }
+  50% { box-shadow: 0 0 0 1px rgba(167, 139, 250, 0.10), 0 0 44px -6px rgba(167, 139, 250, 0.30); }
+}
+@keyframes core-pulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.12); filter: brightness(1.35); }
 }
 
 h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: 0.02em; margin: 0 0 10px; }
@@ -78,6 +88,7 @@ b { font-weight: 600; }
   width: 22px; height: 22px; border-radius: 50%;
   background: radial-gradient(circle at 35% 35%, #e0faff, var(--cyan) 35%, var(--blue) 70%, transparent 72%);
   box-shadow: 0 0 14px rgba(34, 211, 238, 0.5);
+  animation: core-pulse 2.4s ease-in-out infinite;
 }
 .top-stats { display: flex; gap: 14px; flex-wrap: wrap; flex: 1; align-items: center; }
 .stat { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
@@ -142,7 +153,7 @@ label { display: block; margin-bottom: 9px; color: var(--muted); font-size: 12px
 .watch-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
 
 .center { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.globe-wrap { position: relative; overflow: hidden; height: 520px; display: flex; flex-direction: column; }
+.globe-wrap { position: relative; overflow: hidden; height: 520px; display: flex; flex-direction: column; animation: halo 4s ease-in-out infinite; }
 .globe { flex: 1; min-height: 0; position: relative; }
 .globe canvas { display: block; }
 .globe-caption {
@@ -314,5 +325,5 @@ dialog form { padding: 20px; }
   .toasts { left: 8px; right: 8px; bottom: 8px; max-width: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; }
+  * { transition: none !important; animation: none !important; }
 }
