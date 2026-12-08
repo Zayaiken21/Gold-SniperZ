@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="referrer" content="no-referrer" />
+  <title>NeuroTrader 369</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="grid-overlay" aria-hidden="true"></div>
+
+  <header class="topbar glass">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">NeuroTrader <b>369</b></span>
+    </div>
+    <div class="top-stats">
+      <div class="stat"><span class="label">MT5</span><span id="conn-pill" class="pill conn-disconnected">DISCONNECTED</span></div>
+      <div class="stat"><span class="label">Mode</span><span id="mode-pill" class="pill mode-analysis">ANALYSIS ONLY</span><span id="mode-note" class="note">No orders can be placed</span></div>
+      <div class="stat"><span class="label">Balance</span><span id="balance" class="value">—</span></div>
+      <div class="stat"><span class="label">Equity</span><span id="equity" class="value">—</span></div>
+      <div class="stat"><span class="label">Latency</span><span id="latency" class="value">—</span></div>
+      <div class="stat"><span class="label">Agent</span><span id="agent-status" class="value">Idle</span></div>
+    </div>
+    <div class="top-actions">
+      <button id="emergency-btn" class="btn btn-danger" type="button" data-action="stop">EMERGENCY STOP</button>
+      <button id="settings-btn" class="btn" type="button">Settings</button>
+    </div>
+  </header>
+
+  <div id="emergency-banner" class="banner banner-danger" hidden>
+    <strong>Emergency stop active.</strong> New entries are blocked. <span id="emergency-reason"></span>
+    Existing positions are not closed automatically.
+  </div>
+
+  <main class="layout">
+    <aside class="panel glass watch">
+      <h2>Watchlist <span class="muted small">broker data only</span></h2>
+      <div id="watchlist" class="watch-list"><p class="muted">Waiting for the backend…</p></div>
+    </aside>
+
+    <section class="center">
+      <div class="globe-wrap glass">
+        <div id="globe" class="globe" role="img" aria-label="Neural network globe showing agent activity"></div>
+        <div class="globe-caption">
+          <div><span class="label">Phase</span> <span id="phase-label" class="value">DISCONNECTED</span></div>
+          <div><span class="label">Market</span> <span id="analysis-symbol" class="value">XAUUSD</span></div>
+          <div class="legend"><span class="dot dot-cyan"></span>3 observe <span class="dot dot-violet"></span>6 validate <span class="dot dot-blue"></span>9 verify</div>
+        </div>
+      </div>
+
+      <div class="panel glass analysis">
+        <div class="row">
+          <h2>Strategy analysis</h2>
+          <button id="analyze-btn" class="btn btn-primary" type="button">Run analysis</button>
+        </div>
+        <p id="signal-summary" class="muted">No analysis yet</p>
+        <div id="conditions" class="conditions"></div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <div class="panel glass account">
+        <h2>Account</h2>
+        <div class="kv"><span>Login</span><b id="acct-login">—</b></div>
+        <div class="kv"><span>Balance</span><b id="acct-balance">—</b></div>
+        <div class="kv"><span>Equity</span><b id="acct-equity">—</b></div>
+        <div class="kv"><span>Floating P/L</span><b id="acct-floating">—</b></div>
+        <div class="kv"><span>Margin / free</span><b id="acct-margin">—</b></div>
+        <div class="kv"><span>Margin level</span><b id="acct-level">—</b></div>
+        <div class="kv"><span>Risk exposure</span><b id="risk-exposure">—</b></div>
+      </div>
+
+      <div class="panel glass ticket">
+        <h2>Trade ticket</h2>
+        <p class="muted small">Values are suggestions from the last analysis. The backend recalculates lot size and re-runs all 18 checks.</p>
+        <div class="side-toggle">
+          <button id="side-buy" type="button" class="btn">BUY</button>
+          <button id="side-sell" type="button" class="btn">SELL</button>
+        </div>
+        <label>Stop-loss <input id="sl" inputmode="decimal" placeholder="from analysis" /></label>
+        <label>Take-profit <input id="tp" inputmode="decimal" placeholder="from analysis" /></label>
+        <label>Risk % <span class="muted small">(optional, max 5)</span> <input id="risk" inputmode="decimal" placeholder="backend default" /></label>
+        <div class="row">
+          <button id="preview-btn" class="btn" type="button">Preview checks</button>
+          <button id="execute-btn" class="btn btn-primary" type="button" disabled>Execute</button>
+        </div>
+        <div id="preview-summary"></div>
+      </div>
+
+      <div class="panel glass positions">
+        <h2>Open positions</h2>
+        <div id="positions"><p class="muted">No open positions.</p></div>
+      </div>
+    </aside>
+
+    <section class="panel glass bottom">
+      <nav class="tabs" role="tablist">
+        <button class="tab active" data-tab="activity" type="button" role="tab">Agent activity</button>
+        <button class="tab" data-tab="verify" type="button" role="tab">Verification checklist</button>
+        <button class="tab" data-tab="history" type="button" role="tab">Execution history</button>
+        <button class="tab" data-tab="notifications" type="button" role="tab">Notifications</button>
+      </nav>
+      <div class="tab-panel" data-panel="activity"><div id="activity" class="feed" aria-live="polite"></div></div>
+      <div class="tab-panel" data-panel="verify" hidden><div id="checklist" class="checklist"></div></div>
+      <div class="tab-panel" data-panel="history" hidden><div id="history" class="feed"></div></div>
+      <div class="tab-panel" data-panel="notifications" hidden><div id="notifications" class="feed"></div></div>
+    </section>
+  </main>
+
+  <dialog id="settings-dialog" class="glass-dialog">
+    <form id="settings-form" method="dialog">
+      <h2>Settings</h2>
+      <label>Backend address <input id="api-url" type="url" required placeholder="https://your-host:8000" /></label>
+      <label>API token <input id="api-token" type="password" autocomplete="off" required /></label>
+      <p class="muted small">The token is kept for this browser session only and is never stored in the repository.</p>
+      <h3>Mode</h3>
+      <div class="mode-buttons">
+        <button type="button" class="btn" data-mode="ANALYSIS_ONLY">Analysis only</button>
+        <button type="button" class="btn" data-mode="PAPER">Paper trading</button>
+        <button type="button" class="btn btn-warn" data-mode="LIVE">Live trading…</button>
+      </div>
+      <p class="muted small">Live trading needs the operator flag on the server, a typed authorization, and an expiring window.</p>
+      <div class="row">
+        <button type="submit" class="btn btn-primary">Save and connect</button>
+        <button type="button" class="btn" onclick="this.closest('dialog').close()">Close</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="live-dialog" class="glass-dialog">
+    <form id="live-form">
+      <h2>Authorize live trading</h2>
+      <p>Orders will be sent to your broker with real money, one at a time, only when every check passes.</p>
+      <label>Type exactly: <code>I AUTHORIZE LIVE TRADING</code>
+        <input id="live-phrase" autocomplete="off" required />
+      </label>
+      <label>Window (minutes, max 60) <input id="live-minutes" type="number" min="1" max="60" value="15" /></label>
+      <div class="row">
+        <button type="submit" class="btn btn-warn">Authorize</button>
+        <button id="live-cancel" type="button" class="btn">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toasts" class="toasts" aria-live="assertive"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,592 @@
+// NeuroTrader 369 — dashboard controller.
+// Rules for this file:
+//  * All server-supplied text is inserted with textContent, never innerHTML.
+//  * The token is kept in sessionStorage only and never written to the repository.
+//  * The UI never shows an order, position or close as done unless the backend says so.
+import { NeuralGlobe } from "./globe.js";
+
+const DEFAULT_API = "http://localhost:8000";
+const LIVE_PHRASE = "I AUTHORIZE LIVE TRADING";
+const RESUME_PHRASE = "RESUME ENTRIES";
+const MODE_LABEL = {
+  ANALYSIS_ONLY: { text: "ANALYSIS ONLY", note: "No orders can be placed", cls: "mode-analysis" },
+  PAPER: { text: "PAPER", note: "Simulated fills at live quotes", cls: "mode-paper" },
+  LIVE: { text: "LIVE", note: "Real orders to the broker", cls: "mode-live" },
+};
+const LOG_KINDS_FOR_NOTIFY = new Set(["connection", "emergency", "mode", "authorization", "rejected"]);
+
+const $ = (id) => document.getElementById(id);
+const state = {
+  api: localStorage.getItem("nt369.api") || DEFAULT_API,
+  token: sessionStorage.getItem("nt369.token") || "",
+  status: null,
+  selected: "XAUUSD",
+  signal: null,
+  preview: null,
+  previewAt: 0,
+  lastSeq: 0,
+  events: [],
+  ws: null,
+  wsBackoff: 1000,
+  busy: false,
+};
+
+// ------------------------------------------------------------------ helpers
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") node.className = v;
+    else if (k.startsWith("on")) node.addEventListener(k.slice(2), v);
+    else node.setAttribute(k, v);
+  }
+  for (const c of children.flat()) {
+    if (c === null || c === undefined || c === false) continue;
+    node.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  return node;
+}
+
+function fmt(n, digits = 2) {
+  if (n === null || n === undefined || Number.isNaN(Number(n))) return "—";
+  return Number(n).toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+}
+
+function clock(ts) {
+  return new Date(ts * 1000).toLocaleTimeString([], { hour12: false });
+}
+
+function toast(message, level = "info") {
+  const node = el("div", { class: `toast toast-${level}` }, message);
+  $("toasts").append(node);
+  setTimeout(() => node.remove(), 6000);
+}
+
+async function api(path, { method = "GET", body, idempotency } = {}) {
+  const headers = { Authorization: `Bearer ${state.token}` };
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  if (idempotency) headers["Idempotency-Key"] = idempotency;
+  let res;
+  try {
+    res = await fetch(`${state.api}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+  } catch (err) {
+    throw new Error("Cannot reach the backend. Check the API address in Settings.");
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detail = Array.isArray(data.detail) ? data.detail.map((d) => d.msg).join("; ") : data.detail;
+    const err = new Error(detail || `HTTP ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
+  return data;
+}
+
+// -------------------------------------------------------------------- globe
+const globe = new NeuralGlobe($("globe"));
+globe.setConnected(false);
+globe.setPhase("DISCONNECTED");
+
+// ------------------------------------------------------------------- header
+function renderHeader(s) {
+  const conn = s.connection;
+  const connPill = $("conn-pill");
+  connPill.textContent = conn;
+  connPill.className = `pill conn-${conn.toLowerCase()}`;
+  $("latency").textContent = s.latency_ms !== null && s.latency_ms !== undefined ? `${fmt(s.latency_ms, 0)} ms` : "—";
+  const acct = s.account;
+  $("balance").textContent = acct ? `${fmt(acct.balance)} ${acct.currency}` : "—";
+  $("equity").textContent = acct ? `${fmt(acct.equity)} ${acct.currency}` : "—";
+
+  const m = MODE_LABEL[s.mode] || MODE_LABEL.ANALYSIS_ONLY;
+  const modePill = $("mode-pill");
+  modePill.textContent = m.text;
+  modePill.className = `pill ${m.cls}`;
+  $("mode-note").textContent = m.note;
+
+  $("agent-status").textContent = s.agent_status || "Idle";
+  $("phase-label").textContent = s.phase.replace(/_/g, " ");
+  $("emergency-banner").hidden = !s.emergency_stop;
+  $("emergency-reason").textContent = s.emergency_reason || "";
+  $("emergency-btn").textContent = s.emergency_stop ? "RESUME ENTRIES" : "EMERGENCY STOP";
+  $("emergency-btn").dataset.action = s.emergency_stop ? "resume" : "stop";
+
+  // Globe state comes from the backend status snapshot, not from the UI.
+  globe.setConnected(conn === "CONNECTED");
+  globe.setEmergency(s.emergency_stop);
+  globe.setPhase(s.phase);
+}
+
+// ---------------------------------------------------------------- watchlist
+function renderWatchlist(symbols) {
+  const list = $("watchlist");
+  list.replaceChildren();
+  for (const s of symbols) {
+    const row = el("button", { class: `watch-row${s.symbol === state.selected ? " active" : ""}`, type: "button",
+      onclick: () => selectSymbol(s.symbol) });
+    row.append(el("div", { class: "watch-sym" }, s.symbol));
+    if (s.available && s.bid !== undefined) {
+      row.append(el("div", { class: "watch-px" },
+        el("span", { class: "bid" }, fmt(s.bid, s.digits)), el("span", { class: "ask" }, fmt(s.ask, s.digits))));
+      row.append(el("div", { class: "watch-meta" },
+        `spread ${fmt(s.spread_points, 1)} pts · quote ${s.quote_age_seconds}s`));
+    } else {
+      row.append(el("div", { class: "watch-meta muted" }, s.reason || "unavailable"));
+    }
+    list.append(row);
+  }
+}
+
+function selectSymbol(symbol) {
+  state.selected = symbol;
+  $("analysis-symbol").textContent = symbol;
+  document.querySelectorAll(".watch-row").forEach((r) => r.classList.toggle("active", r.querySelector(".watch-sym").textContent === symbol));
+  state.signal = null;
+  renderSignal();
+  prefillTicket();
+}
+
+// ------------------------------------------------------------------ analysis
+const CONDITION_LABEL = { true: "MET", false: "NOT MET", null: "NOT EVALUATED" };
+
+function renderSignal() {
+  const box = $("conditions");
+  box.replaceChildren();
+  const sig = state.signal;
+  if (!sig) {
+    box.append(el("p", { class: "muted" }, "Run analysis to evaluate the enabled conditions for this symbol."));
+    $("signal-summary").textContent = "No analysis yet";
+    return;
+  }
+  $("signal-summary").textContent = sig.valid
+    ? `${sig.direction} setup: all enabled conditions met`
+    : sig.direction ? `${sig.direction} bias: not all conditions met` : "No valid setup";
+  $("signal-summary").className = sig.valid ? "ok" : "muted";
+  for (const c of sig.conditions) {
+    const key = c.met === true ? "true" : c.met === false ? "false" : "null";
+    box.append(el("div", { class: `cond cond-${key}` },
+      el("span", { class: "cond-name" }, c.name.replace(/_/g, " ")),
+      el("span", { class: "cond-state" }, CONDITION_LABEL[key]),
+      el("span", { class: "cond-detail" }, c.detail)));
+  }
+}
+
+async function runAnalysis() {
+  const symbol = state.selected;
+  try {
+    const res = await api("/api/agent/analyze", { method: "POST", body: { symbol } });
+    if (!res.ok) {
+      toast(res.reason, "warning");
+      return;
+    }
+    state.signal = res.signal;
+    renderSignal();
+    prefillTicket();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+// -------------------------------------------------------------- trade ticket
+let side = "BUY";
+function setSide(next) {
+  side = next;
+  $("side-buy").classList.toggle("active", next === "BUY");
+  $("side-sell").classList.toggle("active", next === "SELL");
+  prefillTicket();
+}
+
+function prefillTicket() {
+  // Suggestions only. The backend re-derives sizing and re-verifies every value.
+  const sig = state.signal;
+  const quote = state.status && state.status._quotes && state.status._quotes[state.selected];
+  const ref = sig && sig.stop_reference;
+  if (!ref) {
+    $("sl").value = "";
+    $("tp").value = "";
+    return;
+  }
+  const entry = quote ? (side === "BUY" ? quote.ask : quote.bid) : null;
+  if (entry === null) return;
+  const buffer = Math.abs(entry) * 0.0005;
+  const stop = side === "BUY" ? ref - buffer : ref + buffer;
+  const target = side === "BUY" ? entry + 2 * (entry - stop) : entry - 2 * (stop - entry);
+  $("sl").value = stop.toFixed(5);
+  $("tp").value = target.toFixed(5);
+}
+
+function ticketBody() {
+  const sl = parseFloat($("sl").value);
+  const tp = parseFloat($("tp").value);
+  const riskRaw = $("risk").value.trim();
+  const body = { symbol: state.selected, side, stop_loss: sl, take_profit: tp };
+  if (riskRaw) body.risk_pct = parseFloat(riskRaw);
+  return body;
+}
+
+function renderPreviewSummary(p) {
+  const sum = $("preview-summary");
+  sum.replaceChildren();
+  if (!p) return;
+  sum.append(el("div", { class: "kv" }, el("span", {}, "Entry"), el("b", {}, fmt(p.entry, 5))));
+  sum.append(el("div", { class: "kv" }, el("span", {}, "Lot"), el("b", {}, p.lot)));
+  sum.append(el("div", { class: "kv" }, el("span", {}, "Risk"), el("b", {}, `${fmt(p.risk_money)} ${p.account_currency}`)));
+  sum.append(el("div", { class: "kv" }, el("span", {}, "Reward:risk"), el("b", {}, p.reward_to_risk ? fmt(p.reward_to_risk, 2) : "—")));
+  const verdict = p.summary.can_execute ? "Verification passed" : `Blocked: ${p.summary.failed.length} check(s) failed`;
+  sum.append(el("p", { class: p.summary.can_execute ? "ok" : "bad" }, verdict));
+}
+
+function renderChecklist(results) {
+  const box = $("checklist");
+  box.replaceChildren();
+  if (!results || results.length === 0) {
+    box.append(el("p", { class: "muted" }, "Run a preview to verify the 18 checks."));
+    return;
+  }
+  for (const r of results) {
+    box.append(el("div", { class: `check check-${r.status.toLowerCase()}` },
+      el("span", { class: "check-id" }, String(r.id).padStart(2, "0")),
+      el("span", { class: "check-name" }, r.name),
+      el("span", { class: "check-status" }, r.status),
+      el("span", { class: "check-reason" }, r.reason)));
+  }
+}
+
+function updateExecuteButton() {
+  const mode = state.status ? state.status.mode : "ANALYSIS_ONLY";
+  const p = state.preview;
+  const fresh = p && Date.now() - state.previewAt < 60_000;
+  const matches = p && p.symbol === state.selected && p.side === side;
+  const ok = fresh && matches && p.summary.can_execute && mode !== "ANALYSIS_ONLY" &&
+    !(state.status && state.status.emergency_stop) && state.status && state.status.connection === "CONNECTED";
+  $("execute-btn").disabled = !ok || state.busy;
+  $("execute-btn").textContent = mode === "LIVE" ? "Execute LIVE order" : mode === "PAPER" ? "Execute paper order" : "Execute (analysis only)";
+}
+
+async function preview() {
+  try {
+    const p = await api("/api/trades/preview", { method: "POST", body: ticketBody() });
+    state.preview = p;
+    state.previewAt = Date.now();
+    renderPreviewSummary(p);
+    renderChecklist(p.checklist);
+    updateExecuteButton();
+    setTab("verify");
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function execute() {
+  if (!confirm(`Send ${side} ${state.selected} (${state.status.mode})?`)) return;
+  state.busy = true;
+  updateExecuteButton();
+  const key = crypto.randomUUID();
+  try {
+    const res = await api("/api/trades/execute", { method: "POST", body: ticketBody(), idempotency: key });
+    const level = res.status.includes("CONFIRMED") || res.status === "PAPER_OPEN" ? "info" : "warning";
+    toast(`${res.status}${res.reason ? ": " + res.reason : ""}`, level);
+    state.preview = null;
+    renderPreviewSummary(null);
+    refreshPositions();
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    state.busy = false;
+    updateExecuteButton();
+  }
+}
+
+// ---------------------------------------------------------- positions & account
+async function refreshAccount() {
+  try {
+    const a = await api("/api/account");
+    if (!a.available) return;
+    const acct = a.account;
+    $("acct-balance").textContent = `${fmt(acct.balance)} ${acct.currency}`;
+    $("acct-equity").textContent = `${fmt(acct.equity)} ${acct.currency}`;
+    $("acct-floating").textContent = fmt(acct.profit);
+    $("acct-floating").className = acct.profit >= 0 ? "ok" : "bad";
+    $("acct-margin").textContent = `${fmt(acct.margin)} / free ${fmt(acct.free_margin)}`;
+    $("acct-level").textContent = acct.margin_level ? `${fmt(acct.margin_level, 0)}%` : "—";
+    $("acct-login").textContent = acct.login;
+  } catch (err) { /* shown by connection indicator */ }
+}
+
+async function refreshPositions() {
+  try {
+    const p = await api("/api/positions");
+    const rows = [
+      ...p.live.map((x) => ({ ...x, mode: "LIVE" })),
+      ...p.paper.map((x) => ({ ...x, mode: "PAPER", price_open: x.entry, sl: x.stop_loss, tp: x.take_profit, profit: null })),
+    ];
+    const box = $("positions");
+    box.replaceChildren();
+    if (rows.length === 0) box.append(el("p", { class: "muted" }, "No open positions."));
+    let lots = 0;
+    for (const r of rows) {
+      lots += Number(r.volume) || 0;
+      box.append(el("div", { class: `pos pos-${r.mode.toLowerCase()}` },
+        el("div", {}, el("b", {}, `${r.side} ${r.symbol}`), el("span", { class: "tag" }, r.mode)),
+        el("div", { class: "muted" }, `#${r.ticket} · ${r.volume} lots · open ${fmt(r.price_open, 5)}`),
+        el("div", { class: "muted" }, `SL ${r.sl ?? "—"} · TP ${r.tp ?? "—"}`),
+        el("div", {}, r.profit === null || r.profit === undefined ? "P/L: paper, see History" : `P/L ${fmt(r.profit)}`),
+        el("button", { class: "btn btn-small", type: "button", onclick: () => closePosition(r) }, "Close position")));
+    }
+    $("risk-exposure").textContent = `${fmt(lots, 2)} lots open`;
+    globe.setMonitoring(rows.length > 0, state.status ? state.status.mode : "LIVE");
+  } catch (err) { /* keep last view */ }
+}
+
+async function closePosition(row) {
+  if (!confirm(`Close ${row.mode} ${row.side} ${row.symbol} ticket ${row.ticket}?`)) return;
+  try {
+    const res = await api("/api/trades/close", { method: "POST", body: { ticket: row.ticket },
+      idempotency: crypto.randomUUID() });
+    toast(`${res.status}${res.reason ? ": " + res.reason : ""}`, res.status.includes("CONFIRMED") || res.status === "PAPER_CLOSED" ? "info" : "warning");
+    refreshPositions();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+// ------------------------------------------------------------------ history
+async function refreshHistory() {
+  try {
+    const h = await api("/api/history?days=7");
+    const box = $("history");
+    box.replaceChildren();
+    box.append(el("h4", {}, "Live deals (broker)"));
+    if (!h.live_available) box.append(el("p", { class: "muted" }, "MT5 disconnected: live history unavailable."));
+    for (const d of h.live_deals.slice(-50).reverse()) {
+      box.append(el("div", { class: "hist-row" }, `${clock(d.time)} · ${d.symbol} · type ${d.type} · ${d.volume} · ${fmt(d.price, 5)} · P/L ${fmt(d.profit)}`));
+    }
+    box.append(el("h4", {}, "Paper trades (simulated)"));
+    for (const t of h.paper_trades.slice(-50).reverse()) {
+      box.append(el("div", { class: "hist-row paper" }, `#${t.ticket} · ${t.side} ${t.symbol} · ${t.volume} · in ${fmt(t.entry, 5)} · out ${fmt(t.exit_price, 5)} · P/L ${fmt(t.pnl)}`));
+    }
+  } catch (err) { toast(err.message, "error"); }
+}
+
+// ---------------------------------------------------------------- activity
+function addEvent(ev) {
+  if (ev.seq <= state.lastSeq) return;
+  state.lastSeq = ev.seq;
+  state.events.push(ev);
+  if (state.events.length > 400) state.events.shift();
+
+  const feed = $("activity");
+  feed.append(el("div", { class: `ev ev-${ev.level}` },
+    el("span", { class: "ev-time" }, clock(ev.ts)),
+    el("span", { class: "ev-kind" }, ev.kind),
+    el("span", { class: "ev-msg" }, ev.message)));
+  while (feed.childElementCount > 300) feed.firstElementChild.remove();
+  feed.scrollTop = feed.scrollHeight;
+
+  if (LOG_KINDS_FOR_NOTIFY.has(ev.kind) || ev.level !== "info") {
+    const n = $("notifications");
+    n.append(el("div", { class: `ev ev-${ev.level}` }, el("span", { class: "ev-time" }, clock(ev.ts)), el("span", { class: "ev-msg" }, ev.message)));
+    while (n.childElementCount > 200) n.firstElementChild.remove();
+  }
+  routeToGlobe(ev);
+}
+
+// Each globe effect is triggered by a specific backend event, never by a click.
+function routeToGlobe(ev) {
+  const d = ev.data || {};
+  if (ev.phase) globe.setPhase(ev.phase);
+  if (ev.kind === "strategy" && ev.phase === "SETUP_DETECTED") globe.pulse("setup");
+  if (ev.kind === "verification") globe.pulse("risk");
+  if (ev.kind === "order" && ev.phase === "EXECUTING") globe.pulse("energy");
+  if (ev.kind === "trade" && (d.status === "OPENED_CONFIRMED" || d.status === "PAPER_OPEN")) {
+    globe.pulse("confirm");
+    globe.setMonitoring(true, d.mode || "LIVE");
+  }
+  if (ev.kind === "trade" && (d.status === "CLOSED_CONFIRMED" || d.status === "PAPER_CLOSED")) {
+    refreshPositions();
+  }
+}
+
+function setTab(name) {
+  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.tab === name));
+  document.querySelectorAll(".tab-panel").forEach((p) => p.hidden = p.dataset.panel !== name);
+  if (name === "history") refreshHistory();
+  if (name === "verify") renderChecklist(state.preview ? state.preview.checklist : []);
+}
+
+// ---------------------------------------------------- mode, live auth, emergency
+async function setMode(mode) {
+  if (mode === "LIVE") {
+    $("live-dialog").showModal();
+    return;
+  }
+  try {
+    await api("/api/agent/mode", { method: "POST", body: { mode } });
+    toast(`Mode set to ${mode}`);
+    refreshStatus();
+  } catch (err) { toast(err.message, "error"); }
+}
+
+async function authoriseLive(event) {
+  event.preventDefault();
+  const phrase = $("live-phrase").value.trim();
+  const minutes = parseInt($("live-minutes").value, 10) || 15;
+  try {
+    await api("/api/agent/authorize", { method: "POST", body: { confirmation: phrase, minutes } });
+    await api("/api/agent/mode", { method: "POST", body: { mode: "LIVE" } });
+    $("live-dialog").close();
+    toast("LIVE trading authorized for a limited window", "warning");
+    refreshStatus();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+async function emergencyButton() {
+  const s = state.status;
+  if (!s) return;
+  try {
+    if (s.emergency_stop) {
+      const phrase = prompt(`Type exactly: ${RESUME_PHRASE}`);
+      if (phrase === null) return;
+      await api("/api/emergency-stop", { method: "POST", body: { active: false, confirmation: phrase } });
+      toast("Entries re-enabled");
+    } else {
+      if (!confirm("Block all new entries now? Existing positions are NOT closed automatically.")) return;
+      await api("/api/emergency-stop", { method: "POST", body: { active: true, reason: "Operator emergency stop" } });
+      toast("Emergency stop active: new entries blocked", "warning");
+    }
+    refreshStatus();
+  } catch (err) { toast(err.message, "error"); }
+}
+
+// ---------------------------------------------------------------- polling
+async function refreshStatus() {
+  try {
+    const s = await api("/api/status");
+    s._quotes = state.status ? state.status._quotes : {};
+    state.status = s;
+    renderHeader(s);
+    updateExecuteButton();
+  } catch (err) {
+    setOffline(err.message);
+  }
+}
+
+function setOffline(reason) {
+  globe.setConnected(false);
+  globe.setPhase("DISCONNECTED");
+  $("conn-pill").textContent = "NO API";
+  $("conn-pill").className = "pill conn-disconnected";
+  $("agent-status").textContent = reason;
+}
+
+async function refreshWatchlist() {
+  try {
+    const w = await api("/api/market/watchlist");
+    if (state.status) {
+      state.status._quotes = {};
+      for (const s of w.symbols) if (s.available && s.bid !== undefined) state.status._quotes[s.symbol] = s;
+    }
+    renderWatchlist(w.symbols);
+  } catch (err) { /* offline already shown */ }
+}
+
+async function refreshChecklistOnLoad() {
+  try {
+    const c = await api("/api/agent/checklist");
+    if (c && c.results && c.results.length) {
+      state.preview = { symbol: c.symbol, side: c.side, summary: c.summary, checklist: c.results };
+      state.previewAt = (c.at || 0) * 1000;
+    }
+  } catch (err) { /* ignore */ }
+}
+
+// -------------------------------------------------------------- websocket
+function connectWs() {
+  if (!state.token) return;
+  const url = state.api.replace(/^http/, "ws") + "/ws";
+  const ws = new WebSocket(url);
+  state.ws = ws;
+  ws.onopen = () => ws.send(JSON.stringify({ token: state.token }));
+  ws.onmessage = (msg) => {
+    const data = JSON.parse(msg.data);
+    state.wsBackoff = 1000;
+    if (data.type === "status") {
+      data.data._quotes = state.status ? state.status._quotes : {};
+      state.status = data.data;
+      renderHeader(state.status);
+      updateExecuteButton();
+    } else if (data.type === "event") {
+      addEvent(data.data);
+    } else if (data.type === "error") {
+      toast("Live feed refused the token.", "error");
+    }
+  };
+  ws.onclose = () => {
+    if (state.ws !== ws) return; // a newer socket replaced this one; do not reconnect twice
+    globe.setConnected(false);
+    setTimeout(connectWs, state.wsBackoff);
+    state.wsBackoff = Math.min(state.wsBackoff * 2, 15000);
+  };
+}
+
+// ----------------------------------------------------------------- settings
+function openSettings() {
+  $("api-url").value = state.api;
+  $("api-token").value = state.token;
+  $("settings-dialog").showModal();
+}
+
+async function saveSettings(event) {
+  event.preventDefault();
+  state.api = $("api-url").value.trim().replace(/\/$/, "");
+  state.token = $("api-token").value.trim();
+  localStorage.setItem("nt369.api", state.api);
+  sessionStorage.setItem("nt369.token", state.token);
+  $("settings-dialog").close();
+  if (state.ws) {
+    const old = state.ws;
+    state.ws = null;
+    old.close();
+  }
+  boot();
+}
+
+// -------------------------------------------------------------------- boot
+function boot() {
+  if (!state.token) {
+    openSettings();
+    return;
+  }
+  refreshStatus().then(refreshWatchlist);
+  refreshAccount();
+  refreshPositions();
+  refreshChecklistOnLoad();
+  connectWs();
+  selectSymbol(state.selected);
+}
+
+function wire() {
+  $("settings-btn").addEventListener("click", openSettings);
+  $("settings-form").addEventListener("submit", saveSettings);
+  $("analyze-btn").addEventListener("click", runAnalysis);
+  $("side-buy").addEventListener("click", () => setSide("BUY"));
+  $("side-sell").addEventListener("click", () => setSide("SELL"));
+  $("preview-btn").addEventListener("click", preview);
+  $("execute-btn").addEventListener("click", execute);
+  $("emergency-btn").addEventListener("click", emergencyButton);
+  $("live-form").addEventListener("submit", authoriseLive);
+  $("live-cancel").addEventListener("click", () => $("live-dialog").close());
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  document.querySelectorAll(".tab").forEach((t) => t.addEventListener("click", () => setTab(t.dataset.tab)));
+  setSide("BUY");
+  setTab("activity");
+  setInterval(refreshStatus, 5000);
+  setInterval(refreshWatchlist, 5000);
+  setInterval(refreshAccount, 5000);
+  setInterval(refreshPositions, 5000);
+  setInterval(updateExecuteButton, 1000);
+  boot();
+}
+
+wire();
