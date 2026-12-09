@@ -127,7 +127,8 @@
       <h2>Settings</h2>
       <label>Backend address <input id="api-url" type="url" required placeholder="https://your-host:8000" /></label>
       <label>API token <input id="api-token" type="password" autocomplete="off" required /></label>
-      <p class="muted small">The token is kept for this browser session only and is never stored in the repository.</p>
+      <label class="check-row"><input id="remember-token" type="checkbox" /> Remember on this device</label>
+      <p class="muted small">Only tick this on a phone or computer you own. Anyone who can open this browser can then use the token. The token is never stored in the repository.</p>
       <h3>Mode</h3>
       <div class="mode-buttons">
         <button type="button" class="btn" data-mode="ANALYSIS_ONLY">Analysis only</button>

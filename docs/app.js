@@ -1,7 +1,7 @@
 // Gold SniperZ — dashboard controller.
 // Rules for this file:
 //  * All server-supplied text is inserted with textContent, never innerHTML.
-//  * The token is kept in sessionStorage only and never written to the repository.
+//  * The token is kept in sessionStorage, or in localStorage only when the owner ticks "Remember on this device". It is never written to the repository.
 //  * The UI never shows an order, position or close as done unless the backend says so.
 import { NeuralGlobe } from "./globe.js";
 
@@ -18,7 +18,7 @@ const LOG_KINDS_FOR_NOTIFY = new Set(["connection", "emergency", "mode", "author
 const $ = (id) => document.getElementById(id);
 const state = {
   api: localStorage.getItem("nt369.api") || DEFAULT_API,
-  token: sessionStorage.getItem("nt369.token") || "",
+  token: sessionStorage.getItem("nt369.token") || localStorage.getItem("nt369.token") || "",
   status: null,
   selected: "XAUUSD",
   signal: null,
@@ -550,6 +550,7 @@ function connectWs() {
 function openSettings() {
   $("api-url").value = state.api;
   $("api-token").value = state.token;
+  $("remember-token").checked = !!localStorage.getItem("nt369.token");
   $("settings-dialog").showModal();
 }
 
@@ -559,6 +560,8 @@ async function saveSettings(event) {
   state.token = $("api-token").value.trim();
   localStorage.setItem("nt369.api", state.api);
   sessionStorage.setItem("nt369.token", state.token);
+  if ($("remember-token").checked) localStorage.setItem("nt369.token", state.token);
+  else localStorage.removeItem("nt369.token");
   $("settings-dialog").close();
   if (state.ws) {
     const old = state.ws;
