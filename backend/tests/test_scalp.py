@@ -102,3 +102,43 @@ def test_engine_scalp_scan_refuses_when_disconnected(tmp_path):
     result = engine.scalp("XAUUSD")
     assert result["ok"] is False
     assert "disconnected" in result["reason"]
+
+
+def _ready_scalp():
+    return {"ok": True, "symbol": "XAUUSD", "scalp": {
+        "valid": True, "direction": "BUY", "entry": 133.4, "stop": 131.8, "target": 135.0,
+        "reward_risk": 1.0, "reason": "Scalp setup confirmed", "conditions": []}}
+
+
+def test_scanner_is_off_by_default_and_never_scans(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, _ = make_engine(tmp_path)
+    calls = []
+    engine.scalp = lambda symbol: calls.append(symbol) or _ready_scalp()
+    engine.scanner_tick()
+    assert calls == []
+    assert engine.scanner_status()["enabled"] is False
+
+
+def test_paper_auto_trade_places_each_setup_once(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, _ = make_engine(tmp_path)
+    engine.scanner_set(enabled=True, auto_paper=True)
+    engine.scalp = lambda symbol: _ready_scalp()
+    orders = []
+    engine.execute = lambda req, key, deviation=10: orders.append((req.side, req.stop_loss, req.take_profit)) or {}
+    engine.scanner_tick()
+    engine.scanner_last = 0  # let the next scan run immediately
+    engine.scanner_tick()  # same setup again
+    assert orders == [("BUY", 131.8, 135.0)]
+
+
+def test_live_mode_never_places_an_order_automatically(tmp_path):
+    from tests.test_engine_gates import make_engine
+    from goldsniperz import config as cfg
+    engine, adapter = make_engine(tmp_path)
+    engine.scanner_set(enabled=True, auto_paper=True)
+    engine.mode = cfg.LIVE
+    engine.scalp = lambda symbol: _ready_scalp()
+    engine.scanner_tick()
+    assert adapter.send_calls == []

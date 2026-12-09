@@ -44,6 +44,11 @@ class EmergencyRequest(BaseModel):
     confirmation: str = Field("", max_length=64)
 
 
+class ScannerBody(BaseModel):
+    enabled: bool
+    auto_paper: bool = False
+
+
 class AnalyzeRequest(BaseModel):
     symbol: str = Field(pattern=SYMBOL_PATTERN)
     timeframe: Optional[Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1"]] = None
@@ -209,6 +214,14 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     def scalp(body: AnalyzeRequest):
         return engine.scalp(body.symbol.upper())
 
+    @app.get("/api/agent/scanner", dependencies=[Depends(auth)])
+    def scanner_status():
+        return engine.scanner_status()
+
+    @app.post("/api/agent/scanner", dependencies=[Depends(write_guard)])
+    def scanner_set(body: ScannerBody):
+        return engine.scanner_set(body.enabled, body.auto_paper)
+
     @app.post("/api/agent/mode", dependencies=[Depends(write_guard)])
     def set_mode(body: ModeRequest):
         return mapped(engine.set_mode, body.mode)
@@ -293,6 +306,10 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
                     news.poll_due()
                 except Exception:
                     log.exception("news poll failed")
+                try:
+                    engine.scanner_tick()
+                except Exception:
+                    log.exception("scanner tick failed")
                 time.sleep(5)
 
         threading.Thread(target=loop, name="mt5-heartbeat", daemon=True).start()

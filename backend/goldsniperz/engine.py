@@ -116,6 +116,13 @@ class Engine:
         self.phase = "IDLE"
         self.agent_status = "Idle"
         self._lock = threading.RLock()
+        # Background scanner: off by default, and always off again after a restart.
+        self.scanner_on = False
+        self.scanner_auto_paper = False
+        self.scanner_symbol = "XAUUSD"
+        self.scanner_interval = 30
+        self.scanner_last = 0
+        self.last_setup_key = None
         self._events: deque = deque(maxlen=1000)
         self._seq = 0
         self._last_status = None
@@ -236,6 +243,50 @@ class Engine:
             "quote": {"bid": q.bid, "ask": q.ask, "time": q.time} if q else None,
             "candles": [c.__dict__ for c in candles],
         }
+
+    # ------------------------------------------------------------- scanner
+    def scanner_status(self) -> dict:
+        return {"enabled": self.scanner_on, "auto_paper": self.scanner_auto_paper,
+                "symbol": self.scanner_symbol, "interval_seconds": self.scanner_interval,
+                "mode": self.mode, "last_setup": self.last_setup_key}
+
+    def scanner_set(self, enabled: bool, auto_paper: bool) -> dict:
+        """Turn the background scanner and PAPER auto-trading on or off. Live orders are never automatic."""
+        with self._lock:
+            self.scanner_on = bool(enabled)
+            self.scanner_auto_paper = bool(enabled and auto_paper)
+            self.last_setup_key = None
+            note = None
+            if self.scanner_auto_paper and self.mode != cfg.PAPER:
+                note = "Auto-trading only places trades in PAPER mode. Live orders always need your click."
+            self.emit("scanner", f"Scanner {'on' if self.scanner_on else 'off'}; auto PAPER "
+                                 f"{'on' if self.scanner_auto_paper else 'off'}", phase="IDLE")
+            self.audit.record("scanner_changed", mode=self.mode, result="on" if self.scanner_on else "off",
+                              payload={"auto_paper": self.scanner_auto_paper})
+            return {**self.scanner_status(), "note": note}
+
+    def scanner_tick(self) -> None:
+        """Background scan. Alerts on each new ready setup; places a PAPER trade only when PAPER
+        auto-trading is on and the mode is PAPER. Never sends a live order."""
+        if not self.scanner_on:
+            return
+        now = self._now()
+        if now - self.scanner_last < self.scanner_interval:
+            return
+        self.scanner_last = now
+        result = self.scalp(self.scanner_symbol)
+        if not result.get("ok") or not result["scalp"]["valid"]:
+            return
+        s = result["scalp"]
+        key = f"{self.scanner_symbol}:{s['direction']}:{s['entry']}"
+        if key == self.last_setup_key:
+            return  # already handled this setup
+        self.last_setup_key = key
+        self.emit("scanner", f"Setup ready: {s['direction']} {self.scanner_symbol} entry {s['entry']} "
+                             f"stop {s['stop']} target {s['target']}", phase="IDLE", data=s)
+        if self.scanner_auto_paper and self.mode == cfg.PAPER:
+            req = TradeRequest(self.scanner_symbol, s["direction"], s["stop"], s["target"], None)
+            self.execute(req, key=AuditLog.new_op_id())
 
     def scalp(self, symbol: str) -> dict:
         """Run the scalp rule on H1, M15, M5 and M1. Read-only: it never places an order."""

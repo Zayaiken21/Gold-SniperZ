@@ -187,6 +187,34 @@ function renderSignal() {
   }
 }
 
+// ------------------------------------------------------------------ scanner
+async function loadScanner() {
+  const s = await api("/api/agent/scanner");
+  $("scanner-on").checked = s.enabled;
+  $("scanner-auto").checked = s.auto_paper;
+  $("scanner-note").textContent = s.enabled
+    ? `Scanning ${s.symbol} every ${s.interval_seconds} seconds.`
+    : "Scanner off. Nothing is scanned or traded until you turn it on.";
+}
+
+async function setScanner() {
+  const enabled = $("scanner-on").checked;
+  const autoPaper = $("scanner-auto").checked;
+  if (autoPaper && !confirm("Auto-trade places PAPER (demo) trades automatically when a setup is ready. Live orders always need your click. Turn it on?")) {
+    $("scanner-auto").checked = false;
+    return;
+  }
+  try {
+    const res = await api("/api/agent/scanner", { method: "POST", body: { enabled, auto_paper: autoPaper } });
+    $("scanner-auto").checked = res.auto_paper;
+    $("scanner-note").textContent = res.note
+      || (res.enabled ? `Scanning ${res.symbol} every ${res.interval_seconds} seconds.`
+                      : "Scanner off. Nothing is scanned or traded until you turn it on.");
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
 async function runAnalysis() {
   const symbol = state.selected;
   // Say exactly what is missing instead of failing quietly.
@@ -226,6 +254,12 @@ function setSide(next) {
 
 function prefillTicket() {
   // Suggestions only. The backend re-derives sizing and re-verifies every value.
+  const scalp = state.scalp;
+  if (scalp && scalp.valid && scalp.direction === side) {
+    $("sl").value = String(scalp.stop);
+    $("tp").value = String(scalp.target);
+    return;
+  }
   const sig = state.signal;
   const quote = state.status && state.status._quotes && state.status._quotes[state.selected];
   const ref = sig && sig.stop_reference;
@@ -609,6 +643,9 @@ function wire() {
   $("settings-btn").addEventListener("click", openSettings);
   $("settings-form").addEventListener("submit", saveSettings);
   $("analyze-btn").addEventListener("click", runAnalysis);
+  $("scanner-on").addEventListener("change", setScanner);
+  $("scanner-auto").addEventListener("change", setScanner);
+  loadScanner().catch(() => {});
   $("side-buy").addEventListener("click", () => setSide("BUY"));
   $("side-sell").addEventListener("click", () => setSide("SELL"));
   $("preview-btn").addEventListener("click", preview);
