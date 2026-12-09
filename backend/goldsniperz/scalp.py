@@ -138,7 +138,34 @@ def market_context(series: dict[str, list[Candle]]) -> dict:
 def scalp_setup(series: dict[str, list[Candle]], min_reward_risk: float = 1.5, sweep_lookback: int = 8) -> dict:
     result = _scalp_rule(series, min_reward_risk, sweep_lookback)
     result["context"] = market_context(series)
+    result["levels"] = chart_levels(series, result)
     return result
+
+
+def chart_levels(series: dict[str, list[Candle]], result: dict) -> dict:
+    """Price levels the chart should show: swing high/low, equilibrium, the sweep, entry, stop and target."""
+    levels: dict[str, float] = {}
+    m15 = series.get("M15") or []
+    if m15:
+        high, low = m15_swing_extremes(m15)
+        if high is not None:
+            levels["swing_high"] = high
+        if low is not None:
+            levels["swing_low"] = low
+        pd = premium_discount(m15, detect_bos(m15))
+        if pd is not None:
+            levels["equilibrium"] = pd["equilibrium"]
+    for name in ("entry", "stop", "target"):
+        if result.get(name) is not None:
+            levels[name] = result[name]
+    return levels
+
+
+def m15_swing_extremes(m15: list[Candle]) -> tuple[float | None, float | None]:
+    swings = swing_points(m15)
+    highs = [s for s in swings if s.kind == "high"]
+    lows = [s for s in swings if s.kind == "low"]
+    return (highs[-1].price if highs else None, lows[-1].price if lows else None)
 
 
 def _fmt(value) -> str:

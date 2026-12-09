@@ -1,0 +1,212 @@
+//+------------------------------------------------------------------+
+//| GoldSniperZ_Chart.mq5                                            |
+//| Runs in YOUR MT5 terminal. Reads one command file written by the |
+//| GoldSniperZ backend and switches the chart / draws the setup.    |
+//| It never places orders and never sees any broker password.       |
+//+------------------------------------------------------------------+
+#property strict
+#property description "GoldSniperZ chart controller: switches pairs and draws the scanner's levels."
+
+input string CommandFile   = "goldsniperz_chart_default.txt"; // set to goldsniperz_chart_<your login>.txt
+input int    PollSeconds   = 2;                                // how often to read the command file
+input int    TextWidthChars = 58;                              // wrap width of the on-chart explanation
+
+string g_last_id = "";
+const string PREFIX = "GSZ_";
+
+//+------------------------------------------------------------------+
+int OnInit()
+{
+   EventSetTimer(PollSeconds);
+   Print("GoldSniperZ chart controller started. Reading ", CommandFile);
+   return(INIT_SUCCEEDED);
+}
+
+//+------------------------------------------------------------------+
+void OnDeinit(const int reason)
+{
+   EventKillTimer();
+}
+
+//+------------------------------------------------------------------+
+// Read the whole command file into a key/value map (two parallel arrays).
+bool ReadCommand(string &keys[], string &vals[], int &count)
+{
+   count = 0;
+   int h = FileOpen(CommandFile, FILE_READ | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if(h == INVALID_HANDLE)
+      return(false);
+   while(!FileIsEnding(h))
+   {
+      string line = FileReadString(h);
+      int eq = StringFind(line, "=");
+      if(eq > 0)
+      {
+         ArrayResize(keys, count + 1);
+         ArrayResize(vals, count + 1);
+         keys[count] = StringSubstr(line, 0, eq);
+         vals[count] = StringSubstr(line, eq + 1);
+         count++;
+      }
+   }
+   FileClose(h);
+   return(true);
+}
+
+string Get(string &keys[], string &vals[], int count, string key)
+{
+   for(int i = 0; i < count; i++)
+      if(keys[i] == key)
+         return(vals[i]);
+   return("");
+}
+
+//+------------------------------------------------------------------+
+void OnTimer()
+{
+   string keys[], vals[];
+   int count = 0;
+   if(!ReadCommand(keys, vals, count))
+      return;
+
+   string id = Get(keys, vals, count, "id");
+   if(id == "" || id == g_last_id)
+      return;                       // already handled this command
+   g_last_id = id;
+
+   string action = Get(keys, vals, count, "action");
+   string symbol = Get(keys, vals, count, "symbol");
+   string tf     = Get(keys, vals, count, "timeframe");
+
+   if(action == "switch")
+      SwitchChart(symbol, tf);
+   else if(action == "markup")
+      DrawSetup(symbol, keys, vals, count);
+   else if(action == "clear")
+      ClearDrawings();
+}
+
+//+------------------------------------------------------------------+
+ENUM_TIMEFRAMES ParseTimeframe(string tf)
+{
+   if(tf == "M1")  return(PERIOD_M1);
+   if(tf == "M5")  return(PERIOD_M5);
+   if(tf == "M15") return(PERIOD_M15);
+   if(tf == "H1")  return(PERIOD_H1);
+   if(tf == "H4")  return(PERIOD_H4);
+   return(PERIOD_M15);
+}
+
+//+------------------------------------------------------------------+
+void SwitchChart(string symbol, string tf)
+{
+   if(symbol == "")
+      return;
+   SymbolSelect(symbol, true);                       // make sure the pair is in Market Watch
+   if(!ChartSetSymbolPeriod(0, symbol, ParseTimeframe(tf)))
+      Print("Could not switch chart to ", symbol, " err ", GetLastError());
+   ChartRedraw();
+}
+
+//+------------------------------------------------------------------+
+void ClearDrawings()
+{
+   ObjectsDeleteAll(0, PREFIX);
+   ChartRedraw();
+}
+
+//+------------------------------------------------------------------+
+// Draw one horizontal line for each level the backend sent.
+color LevelColor(string name)
+{
+   if(name == "swing_high")  return(clrTomato);
+   if(name == "swing_low")   return(clrLimeGreen);
+   if(name == "equilibrium") return(clrGold);
+   if(name == "entry")       return(clrDeepSkyBlue);
+   if(name == "stop")        return(clrRed);
+   if(name == "target")      return(clrSpringGreen);
+   return(clrSilver);
+}
+
+void DrawLine(string name, double price, color c, ENUM_LINE_STYLE style)
+{
+   string obj = PREFIX + name;
+   ObjectDelete(0, obj);
+   ObjectCreate(0, obj, OBJ_HLINE, 0, 0, price);
+   ObjectSetInteger(0, obj, OBJPROP_COLOR, c);
+   ObjectSetInteger(0, obj, OBJPROP_STYLE, style);
+   ObjectSetInteger(0, obj, OBJPROP_WIDTH, 1);
+   ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);
+   ObjectSetString(0, obj, OBJPROP_TEXT, name + " " + DoubleToString(price, _Digits));
+}
+
+void DrawSetup(string symbol, string &keys[], string &vals[], int count)
+{
+   ClearDrawings();
+   if(symbol != _Symbol)
+      return;                       // the chart shows another pair; its levels do not belong here
+
+   for(int i = 0; i < count; i++)
+   {
+      if(StringFind(keys[i], "level_") != 0)
+         continue;
+      string name = StringSubstr(keys[i], 6);
+      double price = StringToDouble(vals[i]);
+      ENUM_LINE_STYLE style = STYLE_SOLID;
+      if(name == "stop" || name == "target")
+         style = STYLE_DASH;
+      DrawLine(name, price, LevelColor(name), style);
+   }
+
+   // Explanation box in the middle of the chart, wrapped, and movable with the mouse.
+   string text = Get(keys, vals, count, "text");
+   DrawExplanation(text);
+   ChartRedraw();
+}
+
+//+------------------------------------------------------------------+
+// Wrap the text into lines and draw them as selectable labels near the chart centre.
+void DrawExplanation(string text)
+{
+   if(text == "")
+      return;
+   int x = (int)(ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) / 2) - 220;
+   int y = (int)(ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS) / 2) - 60;
+
+   string words[];
+   int n = StringSplit(text, ' ', words);
+   string line = "";
+   int row = 0;
+   for(int i = 0; i < n; i++)
+   {
+      string candidate = (line == "") ? words[i] : line + " " + words[i];
+      if(StringLen(candidate) > TextWidthChars && line != "")
+      {
+         MakeLabel(row, line, x, y);
+         row++;
+         line = words[i];
+      }
+      else
+         line = candidate;
+   }
+   if(line != "")
+      MakeLabel(row, line, x, y);
+}
+
+void MakeLabel(int row, string text, int x, int y)
+{
+   string obj = PREFIX + "text_" + IntegerToString(row);
+   ObjectDelete(0, obj);
+   ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
+   ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
+   ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y + row * 16);
+   ObjectSetInteger(0, obj, OBJPROP_COLOR, clrWhite);
+   ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 10);
+   ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);   // drag it with the mouse
+   ObjectSetInteger(0, obj, OBJPROP_SELECTED, false);
+   ObjectSetInteger(0, obj, OBJPROP_BACK, false);
+   ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ObjectSetString(0, obj, OBJPROP_FONT, "Consolas");
+}
+//+------------------------------------------------------------------+

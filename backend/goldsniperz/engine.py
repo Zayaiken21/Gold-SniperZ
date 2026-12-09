@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from . import config as cfg
 from .audit import AuditLog
 from .risk import LotSizing, RiskLimits, lot_on_step, reward_to_risk, size_position
+from .chart_bridge import ChartBridge
 from .scalp import narrate, scalp_setup
 from .smc import read_timeframes
 from .strategy import ALL_CONDITIONS, DEFAULT_ENABLED, Signal, evaluate, session_flags
@@ -122,6 +123,8 @@ class Engine:
         # Background scanner: off by default, and always off again after a restart.
         self.scanner_on = False
         self.scanner_symbol = "XAUUSD"
+        self.chart = ChartBridge()
+        self.chart_markup = False  # markup is off until you turn it on
         self.scanner_interval = 30
         self.scanner_last = 0
         self.last_setup_key = None
@@ -251,7 +254,7 @@ class Engine:
     def scanner_status(self) -> dict:
         return {"enabled": self.scanner_on, "auto_trade": self.scanner_on and self.mode == cfg.PAPER,
                 "symbol": self.scanner_symbol, "interval_seconds": self.scanner_interval,
-                "mode": self.mode, "last_setup": self.last_setup_key}
+                "mode": self.mode, "last_setup": self.last_setup_key, "markup": self.chart_markup}
 
     def scanner_set(self, enabled: bool, symbol: str | None = None) -> dict:
         """Start or stop the scanner on a symbol. In PAPER mode it places demo trades itself; in LIVE it only alerts."""
@@ -261,7 +264,8 @@ class Engine:
             if symbol:
                 self.scanner_symbol = symbol.upper()
                 if self.adapter.select_symbol(self.scanner_symbol):
-                    note = f"{self.scanner_symbol} added to MT5 Market Watch. Right-click it there and choose Chart Window to open its chart."
+                    note = f"{self.scanner_symbol} added to MT5 Market Watch."
+                self._chart_write(lambda: self.chart.switch(self.scanner_symbol))
             self.last_setup_key = None
             self.last_scalp = None
             if self.scanner_on and self.mode == cfg.LIVE:
@@ -298,6 +302,21 @@ class Engine:
         with self._lock:
             return narrate(self.last_scalp, self.scanner_on, self.mode, connected=self.adapter.connected)
 
+    def _chart_write(self, write) -> None:
+        """Chart drawing is optional. A failed write is logged and never stops trading or scanning."""
+        try:
+            write()
+        except OSError as exc:
+            self.emit("chart", f"Chart command not written: {exc}", phase="IDLE", level="warning")
+
+    def set_markup(self, enabled: bool) -> dict:
+        with self._lock:
+            self.chart_markup = bool(enabled)
+            if not self.chart_markup:
+                self._chart_write(lambda: self.chart.markup(self.scanner_symbol, {}, False))
+            self.emit("chart", f"Chart markup {'on' if self.chart_markup else 'off'}", phase="IDLE")
+            return {"ok": True, "markup": self.chart_markup}
+
     def scalp(self, symbol: str) -> dict:
         """Run the scalp rule on H1, M15, M5 and M1. Read-only: it never places an order."""
         with self._lock:
@@ -309,6 +328,9 @@ class Engine:
                 return {"ok": False, "reason": f"No candles for {symbol}: {', '.join(missing)}."}
             result = scalp_setup(series)
             self.last_scalp = result
+            if self.chart_markup:
+                story = " ".join(narrate(result, True, self.mode, True)["lines"])
+                self._chart_write(lambda: self.chart.markup(symbol, result.get("levels", {}), True, text=story))
             self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
                       data={"valid": result["valid"], "direction": result["direction"]})
             return {"ok": True, "symbol": symbol, "scalp": result}

@@ -225,6 +225,16 @@ async function refreshNarration() {
 // ------------------------------------------------------------------ scanner
 // Run analysis starts the scanner; pressing it again stops it. In PAPER (demo) mode the
 // backend trades each ready setup itself. In LIVE mode it only alerts and you confirm.
+$("markup-toggle").addEventListener("change", async (e) => {
+  try {
+    const res = await api("/api/agent/markup", { method: "POST", body: { enabled: e.target.checked } });
+    toast(res.markup ? "MT5 chart markup on" : "MT5 chart markup off", "info");
+  } catch (err) {
+    e.target.checked = !e.target.checked;
+    toast(err.message, "error");
+  }
+});
+
 function setScannerButton(on) {
   $("analyze-btn").textContent = on ? "Stop analysis" : "Run analysis";
   $("analyze-btn").dataset.scanning = on ? "1" : "0";
@@ -233,6 +243,7 @@ function setScannerButton(on) {
 async function loadScanner() {
   const s = await api("/api/agent/scanner");
   setScannerButton(s.enabled);
+  $("markup-toggle").checked = !!s.markup;
   $("signal-summary").textContent = s.enabled
     ? `Scanning ${s.symbol} every ${s.interval_seconds} seconds (${s.mode === "PAPER" ? "demo trades placed automatically" : s.mode === "LIVE" ? "alerts only, live orders need your click" : "analysis only"}).`
     : $("signal-summary").textContent;

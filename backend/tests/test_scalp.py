@@ -190,3 +190,26 @@ def test_scanner_switches_to_the_clicked_pair_and_selects_it_in_market_watch(tmp
     assert "EURUSD" in getattr(adapter, "selected", [])
     engine.scanner_set(True, "XAUUSD")
     assert engine.scanner_status()["symbol"] == "XAUUSD"
+
+
+def test_chart_bridge_writes_key_value_commands_atomically(tmp_path):
+    from goldsniperz.chart_bridge import ChartBridge
+    bridge = ChartBridge(common_dir=tmp_path, login="5060106912")
+    bridge.switch("EURUSD", "M15")
+    text = bridge.path.read_text(encoding="utf-8")
+    assert bridge.path.name == "goldsniperz_chart_5060106912.txt"
+    assert "action=switch" in text and "symbol=EURUSD" in text and "timeframe=M15" in text
+    assert not any(p.name.endswith(".tmp") for p in tmp_path.iterdir())
+
+
+def test_markup_writes_levels_only_when_enabled(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, _ = make_engine(tmp_path)
+    engine.chart.common_dir = tmp_path
+    engine.set_markup(True)
+    assert engine.scanner_status()["markup"] is True
+    engine.chart.markup("XAUUSD", {"entry": 134.41, "stop": 131.8}, True, text="Watching the sweep.")
+    text = engine.chart.path.read_text(encoding="utf-8")
+    assert "action=markup" in text and "level_entry=134.41000" in text and "text=Watching the sweep." in text
+    engine.set_markup(False)
+    assert "action=clear" in engine.chart.path.read_text(encoding="utf-8")

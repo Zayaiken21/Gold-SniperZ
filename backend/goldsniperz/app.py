@@ -44,6 +44,10 @@ class EmergencyRequest(BaseModel):
     confirmation: str = Field("", max_length=64)
 
 
+class MarkupBody(BaseModel):
+    enabled: bool
+
+
 class ScannerBody(BaseModel):
     enabled: bool
     symbol: Optional[str] = Field(default=None, pattern=SYMBOL_PATTERN)
@@ -221,6 +225,10 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     @app.get("/api/agent/scanner", dependencies=[Depends(auth)])
     def scanner_status():
         return engine.scanner_status()
+
+    @app.post("/api/agent/markup", dependencies=[Depends(write_guard)])
+    def markup(body: MarkupBody):
+        return engine.set_markup(body.enabled)
 
     @app.post("/api/agent/scanner", dependencies=[Depends(write_guard)])
     def scanner_set(body: ScannerBody):
