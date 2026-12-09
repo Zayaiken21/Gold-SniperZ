@@ -169,6 +169,12 @@ class MT5Adapter:
             stops_level_points=info.trade_stops_level,
         )
 
+    def select_symbol(self, symbol: str) -> bool:
+        """Add the pair to MT5 Market Watch so the terminal streams its live prices."""
+        if not self.connected:
+            return False
+        return bool(self._mt5.symbol_select(symbol, True))
+
     def quote(self, symbol: str) -> Quote | None:
         if not self.connected:
             return None

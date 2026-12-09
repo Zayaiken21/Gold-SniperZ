@@ -180,3 +180,13 @@ def test_narration_explains_the_wait_at_each_stage():
     out = narrate(ready, True, "PAPER")
     assert out["stage"] == "READY" and "Demo trade placed automatically" in out["lines"][-1]
     assert "waiting for your click" in narrate(ready, True, "LIVE")["lines"][-1]
+
+
+def test_scanner_switches_to_the_clicked_pair_and_selects_it_in_market_watch(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, adapter = make_engine(tmp_path)
+    engine.scanner_set(True, "eurusd")
+    assert engine.scanner_status()["symbol"] == "EURUSD"
+    assert "EURUSD" in getattr(adapter, "selected", [])
+    engine.scanner_set(True, "XAUUSD")
+    assert engine.scanner_status()["symbol"] == "XAUUSD"

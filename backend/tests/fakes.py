@@ -14,6 +14,10 @@ GOLD = SymbolSpec(
 
 
 class FakeAdapter:
+    def select_symbol(self, symbol):
+        self.selected = getattr(self, 'selected', []) + [symbol]
+        return True
+
     def __init__(self, now: int, connected: bool = True):
         self.now = now
         self.status = CONNECTED if connected else DISCONNECTED

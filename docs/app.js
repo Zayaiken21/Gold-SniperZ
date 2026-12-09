@@ -497,7 +497,7 @@ function addEvent(ev) {
 // Each globe effect is triggered by a specific backend event, never by a click.
 function routeToGlobe(ev) {
   const d = ev.data || {};
-  if (ev.phase) globe.setPhase(ev.phase);
+  if (ev.phase && !state.globePhase) globe.setPhase(ev.phase);
   if (ev.kind === "strategy" && ev.phase === "SETUP_DETECTED") globe.pulse("setup");
   if (ev.kind === "verification") globe.pulse("risk");
   if (ev.kind === "order" && ev.phase === "EXECUTING") globe.pulse("energy");

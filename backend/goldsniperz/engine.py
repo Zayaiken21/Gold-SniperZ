@@ -257,14 +257,16 @@ class Engine:
         """Start or stop the scanner on a symbol. In PAPER mode it places demo trades itself; in LIVE it only alerts."""
         with self._lock:
             self.scanner_on = bool(enabled)
+            note = None
             if symbol:
                 self.scanner_symbol = symbol.upper()
+                if self.adapter.select_symbol(self.scanner_symbol):
+                    note = f"{self.scanner_symbol} added to MT5 Market Watch. Right-click it there and choose Chart Window to open its chart."
             self.last_setup_key = None
             self.last_scalp = None
-            note = None
             if self.scanner_on and self.mode == cfg.LIVE:
                 note = "Live mode: the scanner only alerts. Each live order needs your click."
-            self.emit("scanner", f"Scanner {'on' if self.scanner_on else 'off'} ({self.mode})", phase="IDLE")
+            self.emit("scanner", f"Scanner {'on' if self.scanner_on else 'off'} on {self.scanner_symbol} ({self.mode})")
             self.audit.record("scanner_changed", mode=self.mode, result="on" if self.scanner_on else "off")
             return {**self.scanner_status(), "note": note}
 
