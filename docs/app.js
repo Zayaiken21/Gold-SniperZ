@@ -144,6 +144,12 @@ function selectSymbol(symbol) {
   state.signal = null;
   renderSignal();
   prefillTicket();
+  // If the scanner is running, move it to the pair just clicked instead of leaving it on the old one.
+  if ($("analyze-btn").dataset.scanning === "1") {
+    api("/api/agent/scanner", { method: "POST", body: { enabled: true, symbol } })
+      .then(() => loadScanner())
+      .catch((err) => toast(err.message, "error"));
+  }
 }
 
 // ------------------------------------------------------------------ analysis
@@ -226,7 +232,7 @@ async function loadScanner() {
 async function toggleScanner() {
   const on = $("analyze-btn").dataset.scanning !== "1";
   try {
-    const res = await api("/api/agent/scanner", { method: "POST", body: { enabled: on } });
+    const res = await api("/api/agent/scanner", { method: "POST", body: { enabled: on, symbol: state.selected } });
     setScannerButton(res.enabled);
     if (res.note) toast(res.note, "warning");
   } catch (err) {

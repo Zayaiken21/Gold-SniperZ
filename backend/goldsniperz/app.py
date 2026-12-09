@@ -46,6 +46,7 @@ class EmergencyRequest(BaseModel):
 
 class ScannerBody(BaseModel):
     enabled: bool
+    symbol: Optional[str] = Field(default=None, pattern=SYMBOL_PATTERN)
 
 
 class AnalyzeRequest(BaseModel):
@@ -223,7 +224,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
 
     @app.post("/api/agent/scanner", dependencies=[Depends(write_guard)])
     def scanner_set(body: ScannerBody):
-        return engine.scanner_set(body.enabled)
+        return engine.scanner_set(body.enabled, body.symbol)
 
     @app.post("/api/agent/mode", dependencies=[Depends(write_guard)])
     def set_mode(body: ModeRequest):

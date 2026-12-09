@@ -13,7 +13,7 @@ closed bar. Nothing here places an order.
 from __future__ import annotations
 
 from .smc import detect_sweep, liquidity_levels, read_timeframe
-from .strategy import swing_points
+from .strategy import detect_bos, premium_discount, swing_points
 from .strategy import Candle
 
 TOLERANCE = 1e-9
@@ -82,6 +82,20 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
 
     entry = series[confirm_tf][-1].close
     stop = stop_source
+
+    # Premium/discount: the strategy's equilibrium of the M15 impulse leg. Buys belong in discount, sells in premium.
+    pd = premium_discount(m15, detect_bos(m15))
+    wanted = "DISCOUNT" if bias == "BUY" else "PREMIUM"
+    in_zone = pd is not None and ((entry < pd["equilibrium"]) if bias == "BUY" else (entry > pd["equilibrium"]))
+    if pd is None:
+        pd_detail = "No break of structure to measure premium and discount"
+    else:
+        zone = "DISCOUNT" if entry < pd["equilibrium"] else "PREMIUM"
+        pd_detail = (f"Price {entry:,.2f} in {zone} of the break leg (equilibrium {pd['equilibrium']:,.2f}); "
+                     f"{bias} needs {wanted}")
+    conds.append(_cond("Premium/discount zone", in_zone, pd_detail))
+    if not in_zone:
+        return _result(False, f"Price is not in {wanted} for a {bias}", conds)
     levels = liquidity_levels(m15)
     if bias == "BUY":
         target = min((p for p in levels["buy_side"] if p > entry), default=None)
@@ -182,7 +196,13 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
     if not confirm or not confirm["met"]:
         return {"stage": "VALIDATE", "label": STAGE_LABELS["VALIDATE"], "lines": lines}
 
-    lines.append("Confirmation found on the lower timeframe. Checking the target and reward-to-risk.")
+    lines.append("Confirmation found on the lower timeframe.")
+    zone = conds.get("Premium/discount zone")
+    if zone and not zone["met"]:
+        wanted = "discount" if bias == "BUY" else "premium"
+        lines.append(f"Waiting on the zone: {zone['detail']}. A {bias} wants price in {wanted}, so I wait for it.")
+        return {"stage": "VALIDATE", "label": STAGE_LABELS["VALIDATE"], "lines": lines}
+    lines.append("Price is in the right zone. Checking the target and reward-to-risk.")
     if not result.get("valid"):
         lines.append(f"Not ready: {result.get('reason', '')}.")
         return {"stage": "VERIFY", "label": STAGE_LABELS["VERIFY"], "lines": lines}

@@ -253,11 +253,14 @@ class Engine:
                 "symbol": self.scanner_symbol, "interval_seconds": self.scanner_interval,
                 "mode": self.mode, "last_setup": self.last_setup_key}
 
-    def scanner_set(self, enabled: bool) -> dict:
-        """Start or stop the scanner. In PAPER mode it places demo trades itself; in LIVE it only alerts."""
+    def scanner_set(self, enabled: bool, symbol: str | None = None) -> dict:
+        """Start or stop the scanner on a symbol. In PAPER mode it places demo trades itself; in LIVE it only alerts."""
         with self._lock:
             self.scanner_on = bool(enabled)
+            if symbol:
+                self.scanner_symbol = symbol.upper()
             self.last_setup_key = None
+            self.last_scalp = None
             note = None
             if self.scanner_on and self.mode == cfg.LIVE:
                 note = "Live mode: the scanner only alerts. Each live order needs your click."
