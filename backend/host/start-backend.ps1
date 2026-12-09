@@ -19,6 +19,24 @@ if (Test-Path $tailscale) {
     Log "Tailscale is not installed; the backend runs locally only."
 }
 
+# Open MetaTrader 5 if it is not already running. MT5_PATH comes from backend\.env.
+$envFile = Join-Path $backend ".env"
+$mt5Path = $null
+if (Test-Path $envFile) {
+    $line = Select-String -Path $envFile -Pattern '^MT5_PATH=' | Select-Object -First 1
+    if ($line) { $mt5Path = ($line.Line -replace '^MT5_PATH=', '').Trim().Trim('"') }
+}
+if ($mt5Path -and (Test-Path $mt5Path)) {
+    if (Get-Process -Name terminal64 -ErrorAction SilentlyContinue) {
+        Log "mt5: already running"
+    } else {
+        Start-Process -FilePath $mt5Path
+        Log "mt5: opened $mt5Path (log in if the login window appears)"
+    }
+} else {
+    Log "mt5: MT5_PATH is not set in backend\.env or the file was not found. Open MT5 by hand."
+}
+
 # Run the backend and restart it if it stops.
 while ($true) {
     Log "backend: starting"
