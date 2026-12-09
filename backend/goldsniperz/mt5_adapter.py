@@ -173,7 +173,11 @@ class MT5Adapter:
         """Add the pair to MT5 Market Watch so the terminal streams its live prices."""
         if not self.connected:
             return False
-        return bool(self._mt5.symbol_select(symbol, True))
+        try:
+            return bool(self._mt5.symbol_select(symbol, True))
+        except Exception:
+            # Market Watch is a convenience for the terminal. A failure here must never stop the scanner.
+            return False
 
     def quote(self, symbol: str) -> Quote | None:
         if not self.connected:

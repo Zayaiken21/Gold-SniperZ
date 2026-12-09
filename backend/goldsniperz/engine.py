@@ -263,8 +263,11 @@ class Engine:
             note = None
             if symbol:
                 self.scanner_symbol = symbol.upper()
-                if self.adapter.select_symbol(self.scanner_symbol):
-                    note = f"{self.scanner_symbol} added to MT5 Market Watch."
+                try:
+                    if self.adapter.select_symbol(self.scanner_symbol):
+                        note = f"{self.scanner_symbol} added to MT5 Market Watch."
+                except Exception as exc:
+                    note = f"Could not add {self.scanner_symbol} to Market Watch: {exc}"
                 self._chart_write(lambda: self.chart.switch(self.scanner_symbol))
             self.last_setup_key = None
             self.last_scalp = None

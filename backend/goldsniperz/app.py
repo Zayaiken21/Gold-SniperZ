@@ -117,6 +117,22 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
 
     app = FastAPI(title="Gold SniperZ API", version="0.2.0", docs_url=None, redoc_url=None)
     app.state.engine = engine
+
+    # Catch unexpected errors here, inside CORS, so the browser gets a readable JSON error with the
+    # CORS headers. Without this, a server error shows in the dashboard as "could not reach".
+    from starlette.middleware.base import BaseHTTPMiddleware
+    from starlette.responses import JSONResponse
+
+    class CatchAllErrors(BaseHTTPMiddleware):
+        async def dispatch(self, request, call_next):
+            try:
+                return await call_next(request)
+            except Exception:
+                log.exception("unhandled error on %s %s", request.method, request.url.path)
+                return JSONResponse({"detail": "The backend hit an error. Check host.log on the PC."},
+                                    status_code=500)
+
+    app.add_middleware(CatchAllErrors)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(settings.cors_origins),

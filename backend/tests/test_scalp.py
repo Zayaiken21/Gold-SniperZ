@@ -213,3 +213,15 @@ def test_markup_writes_levels_only_when_enabled(tmp_path):
     assert "action=markup" in text and "level_entry=134.41000" in text and "text=Watching the sweep." in text
     engine.set_markup(False)
     assert "action=clear" in engine.chart.path.read_text(encoding="utf-8")
+
+
+def test_switching_pairs_survives_a_market_watch_failure(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, adapter = make_engine(tmp_path)
+
+    def boom(symbol):
+        raise RuntimeError("terminal busy")
+    adapter.select_symbol = boom
+    result = engine.scanner_set(True, "eurusd")
+    assert result["enabled"] is True
+    assert engine.scanner_status()["symbol"] == "EURUSD"
