@@ -457,3 +457,8 @@ code { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #a5f3fc
 @media (max-width: 480px) { .grid-3 { grid-template-columns: 1fr 1fr; } .grid-3 .field:first-child { grid-column: 1 / -1; } }
 
 .trade-page a { text-decoration: none; color: inherit; }
+/* Sign-in and account tabs: a clear two-option switch. */
+.trade-layout .auth-tabs { padding: 4px; border-radius: 14px; background: rgba(2, 6, 23, 0.6); border: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 16px; }
+.trade-layout .auth-tabs .btn { border-color: transparent; background: transparent; color: #94a3b8; }
+.trade-layout .auth-tabs .btn.active { color: #a5f3fc; background: rgba(34, 211, 238, 0.12); border-color: rgba(34, 211, 238, 0.45); }
+.trade-layout #auth-form .btn-primary { margin-top: 8px; }

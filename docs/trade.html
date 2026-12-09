@@ -39,12 +39,14 @@
         <span>Server address</span>
         <input id="api-input" type="url" inputmode="url" autocomplete="off" placeholder="https://your-server.example.com" />
       </label>
-      <button id="save-api" class="btn" type="button">Save address</button>
+      <button id="save-api" class="btn btn-primary" type="button">Save address</button>
       <p class="muted small" id="api-note"></p>
     </section>
 
     <section class="panel glass" id="auth-panel" hidden>
-      <div class="side-toggle" role="tablist">
+      <h2>Your account</h2>
+      <p class="muted small">Used only to create your device key. No broker login is stored here.</p>
+      <div class="side-toggle auth-tabs" role="tablist">
         <button id="tab-login" class="btn active" type="button">Sign in</button>
         <button id="tab-register" class="btn" type="button">Create account</button>
       </div>
