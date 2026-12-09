@@ -105,7 +105,8 @@ function renderHeader(s) {
   $("mode-note").textContent = m.note;
 
   $("agent-status").textContent = s.agent_status || "Idle";
-  $("phase-label").textContent = s.phase.replace(/_/g, " ");
+  // While the scanner is running, the narration owns the phase label and the globe.
+  if (!state.globePhase) $("phase-label").textContent = s.phase.replace(/_/g, " ");
   $("emergency-banner").hidden = !s.emergency_stop;
   $("emergency-reason").textContent = s.emergency_reason || "";
   $("emergency-btn").textContent = s.emergency_stop ? "RESUME ENTRIES" : "EMERGENCY STOP";
@@ -114,7 +115,7 @@ function renderHeader(s) {
   // Globe state comes from the backend status snapshot, not from the UI.
   globe.setConnected(conn === "CONNECTED");
   globe.setEmergency(s.emergency_stop);
-  globe.setPhase(s.phase);
+  globe.setPhase(state.globePhase || s.phase);
 }
 
 // ---------------------------------------------------------------- watchlist
@@ -210,7 +211,15 @@ async function refreshNarration() {
   for (const k of ["observe", "validate", "verify"]) {
     $(`stage-${k}`).classList.toggle("stage-active", k === active);
   }
-  if (n.stage !== "IDLE") globe.setPhase(n.label);
+  // Map each narration stage to a globe phase the globe knows, and show the stage name.
+  const STAGE_GLOBE = { OBSERVE: "SCANNING", VALIDATE: "ANALYZING", VERIFY: "RISK_CHECK", READY: "SETUP_DETECTED", NO_DATA: "DISCONNECTED" };
+  if (n.stage !== "IDLE") {
+    state.globePhase = STAGE_GLOBE[n.stage] || "SCANNING";
+    $("phase-label").textContent = n.label;
+    globe.setPhase(state.globePhase);
+  } else {
+    state.globePhase = null;
+  }
 }
 
 // ------------------------------------------------------------------ scanner
