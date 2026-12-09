@@ -125,6 +125,7 @@ class Engine:
         self.scanner_symbol = "XAUUSD"
         self.chart = ChartBridge()
         self.chart_markup = False  # markup is off until you turn it on
+        self.chart_last = 0.0
         self.scanner_interval = 30
         self.scanner_last = 0
         self.last_setup_key = None
@@ -268,9 +269,12 @@ class Engine:
                         note = f"{self.scanner_symbol} added to MT5 Market Watch."
                 except Exception as exc:
                     note = f"Could not add {self.scanner_symbol} to Market Watch: {exc}"
-                self._chart_write(lambda: self.chart.switch(self.scanner_symbol))
+                if not self.chart_markup:
+                    self._chart_write(lambda: self.chart.switch(self.scanner_symbol))
             self.last_setup_key = None
             self.last_scalp = None
+            if self.scanner_on and self.chart_markup:
+                self.scalp(self.scanner_symbol, quiet=True)   # draws the new pair right away
             if self.scanner_on and self.mode == cfg.LIVE:
                 note = "Live mode: the scanner only alerts. Each live order needs your click."
             self.emit("scanner", f"Scanner {'on' if self.scanner_on else 'off'} on {self.scanner_symbol} ({self.mode})")
@@ -283,6 +287,9 @@ class Engine:
         if not self.scanner_on:
             return
         now = self._now()
+        if self.chart_markup and now - self.chart_last >= 5:
+            self.chart_last = now
+            self.scalp(self.scanner_symbol, quiet=True)   # keeps the MT5 drawings and text live
         if now - self.scanner_last < self.scanner_interval:
             return
         self.scanner_last = now
@@ -317,11 +324,14 @@ class Engine:
             self.chart_markup = bool(enabled)
             if not self.chart_markup:
                 self._chart_write(lambda: self.chart.markup(self.scanner_symbol, {}, False))
+            elif self.scanner_on:
+                self.scalp(self.scanner_symbol, quiet=True)   # draw now, not at the next scan
             self.emit("chart", f"Chart markup {'on' if self.chart_markup else 'off'}", phase="IDLE")
             return {"ok": True, "markup": self.chart_markup}
 
-    def scalp(self, symbol: str) -> dict:
-        """Run the scalp rule on H1, M15, M5 and M1. Read-only: it never places an order."""
+    def scalp(self, symbol: str, quiet: bool = False) -> dict:
+        """Run the scalp rule on H1, M15, M5 and M1. Read-only: it never places an order.
+        quiet=True is used for chart refreshes so they do not add rows to the activity feed."""
         with self._lock:
             if not self.adapter.connected:
                 return {"ok": False, "reason": "MT5 disconnected; the scalp rule needs live market data."}
@@ -334,8 +344,9 @@ class Engine:
             if self.chart_markup:
                 story = " ".join(narrate(result, True, self.mode, True)["lines"])
                 self._chart_write(lambda: self.chart.markup(symbol, result.get("levels", {}), True, text=story))
-            self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
-                      data={"valid": result["valid"], "direction": result["direction"]})
+            if not quiet:
+                self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
+                          data={"valid": result["valid"], "direction": result["direction"]})
             return {"ok": True, "symbol": symbol, "scalp": result}
 
     def analyze(self, symbol: str, timeframe: str | None = None) -> dict:

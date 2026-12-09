@@ -10,9 +10,12 @@
 input string CommandFile   = "goldsniperz_chart_default.txt"; // set to goldsniperz_chart_<your login>.txt
 input int    PollSeconds   = 2;                                // how often to read the command file
 input int    TextWidthChars = 58;                              // wrap width of the on-chart explanation
+input bool   ShowLivePrice  = true;                            // live bid/ask line, updated every second
 
 string g_last_id = "";
 const string PREFIX = "GSZ_";
+bool     g_markup_on = false;
+datetime g_last_live = 0;
 
 //+------------------------------------------------------------------+
 int OnInit()
@@ -62,6 +65,41 @@ string Get(string &keys[], string &vals[], int count, string key)
 }
 
 //+------------------------------------------------------------------+
+void OnTick()
+{
+   if(!ShowLivePrice || !g_markup_on)
+      return;
+   datetime now = TimeCurrent();
+   if(now == g_last_live)
+      return;                        // at most one update per second
+   g_last_live = now;
+   UpdateLivePrice();
+}
+
+void UpdateLivePrice()
+{
+   double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
+   double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
+   int    dg  = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
+   string obj = PREFIX + "live";
+   if(ObjectFind(0, obj) < 0)
+   {
+      ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, 12);
+      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, 24);
+      ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 10);
+      ObjectSetInteger(0, obj, OBJPROP_COLOR, clrAqua);
+      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);
+      ObjectSetString(0, obj, OBJPROP_FONT, "Consolas");
+   }
+   string text = "LIVE  " + _Symbol + "  bid " + DoubleToString(bid, dg) + "  ask " + DoubleToString(ask, dg)
+               + "  updated " + TimeToString(TimeCurrent(), TIME_SECONDS);
+   ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ChartRedraw();
+}
+
+//+------------------------------------------------------------------+
 void OnTimer()
 {
    string keys[], vals[];
@@ -80,10 +118,26 @@ void OnTimer()
 
    if(action == "switch")
       SwitchChart(symbol, tf);
-   else if(action == "markup")
-      DrawSetup(symbol, keys, vals, count);
-   else if(action == "clear")
-      ClearDrawings();
+   else if(action == "markup" || action == "clear")
+   {
+      if(symbol != "" && symbol != _Symbol)
+      {
+         // Switching the chart restarts this EA, which then reads the same command and draws it.
+         g_last_id = "";
+         SwitchChart(symbol, tf);
+         return;
+      }
+      if(action == "markup")
+      {
+         g_markup_on = true;
+         DrawSetup(symbol, keys, vals, count);
+      }
+      else
+      {
+         g_markup_on = false;
+         ClearDrawings();
+      }
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -111,7 +165,12 @@ void SwitchChart(string symbol, string tf)
 //+------------------------------------------------------------------+
 void ClearDrawings()
 {
-   ObjectsDeleteAll(0, PREFIX);
+   for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
+   {
+      string n = ObjectName(0, i, -1, -1);
+      if(StringFind(n, PREFIX) == 0 && StringFind(n, "text_") < 0 && n != PREFIX + "live")
+         ObjectDelete(0, n);
+   }
    ChartRedraw();
 }
 
@@ -160,16 +219,18 @@ void DrawSetup(string symbol, string &keys[], string &vals[], int count)
 
    // Explanation box in the middle of the chart, wrapped, and movable with the mouse.
    string text = Get(keys, vals, count, "text");
-   DrawExplanation(text);
+   int rows = DrawExplanation(text);
+   for(int r = rows; r < 60; r++)
+      ObjectDelete(0, PREFIX + "text_" + IntegerToString(r));
    ChartRedraw();
 }
 
 //+------------------------------------------------------------------+
 // Wrap the text into lines and draw them as selectable labels near the chart centre.
-void DrawExplanation(string text)
+int DrawExplanation(string text)
 {
    if(text == "")
-      return;
+      return(0);
    int x = (int)(ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) / 2) - 220;
    int y = (int)(ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS) / 2) - 60;
 
@@ -190,13 +251,22 @@ void DrawExplanation(string text)
          line = candidate;
    }
    if(line != "")
+   {
       MakeLabel(row, line, x, y);
+      row++;
+   }
+   return(row);
 }
 
 void MakeLabel(int row, string text, int x, int y)
 {
    string obj = PREFIX + "text_" + IntegerToString(row);
-   ObjectDelete(0, obj);
+   if(ObjectFind(0, obj) >= 0)
+   {
+      // Already on the chart: update the words only, so a box the user dragged stays put.
+      ObjectSetString(0, obj, OBJPROP_TEXT, text);
+      return;
+   }
    ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
    ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
    ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
