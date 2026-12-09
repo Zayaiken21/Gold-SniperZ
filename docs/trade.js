@@ -1,11 +1,10 @@
 // Gold SniperZ · trade page. Sends order intents to the user's own computer through the relay.
 // Nothing here stores a broker password. Only the server address (no secrets) is kept in localStorage.
-const API_KEY = "gsz.api";
 const SESSION_KEY = "gsz.session";
 const DEFAULT_API = "https://desktop-8gvrf5u.tail1bfa51.ts.net";
 
 const state = {
-  api: safeGet(localStorage, API_KEY) || DEFAULT_API,
+  api: DEFAULT_API,
   token: safeGet(sessionStorage, SESSION_KEY) || "",
   side: "BUY",
   me: null,
@@ -274,21 +273,6 @@ function setAuthTab(mode) {
 
 // ---------------------------------------------------------------- boot
 function boot() {
-  $("api-input").value = state.api;
-  $("api-note").textContent = state.api ? `Using ${state.api}` : "Enter the address of your Gold SniperZ server.";
-  $("save-api").addEventListener("click", () => {
-    const value = $("api-input").value.trim();
-    if (value && !/^https:\/\//i.test(value) && !/^http:\/\/localhost/i.test(value)) {
-      $("api-note").textContent = "Use an https:// address.";
-      return;
-    }
-    state.api = value;
-    safeSet(localStorage, API_KEY, value);
-    $("api-note").textContent = value ? `Saved ${value}` : "Address cleared.";
-    setSignedIn(false);
-    $("auth-panel").hidden = !value;
-    if (state.token) startPolling();
-  });
   $("auth-panel").hidden = !state.api;
   $("tab-login").addEventListener("click", () => setAuthTab("login"));
   $("tab-register").addEventListener("click", () => setAuthTab("register"));
