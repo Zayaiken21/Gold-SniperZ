@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from . import config as cfg
 from .audit import AuditLog
 from .risk import LotSizing, RiskLimits, lot_on_step, reward_to_risk, size_position
-from .scalp import scalp_setup
+from .scalp import narrate, scalp_setup
 from .smc import read_timeframes
 from .strategy import ALL_CONDITIONS, DEFAULT_ENABLED, Signal, evaluate, session_flags
 
@@ -86,12 +86,15 @@ def _stats(pnls: list[float]) -> dict:
 
 
 class TradeRequest:
-    def __init__(self, symbol: str, side: str, stop_loss: float, take_profit: float, risk_pct: float | None):
+    def __init__(self, symbol: str, side: str, stop_loss: float, take_profit: float, risk_pct: float | None,
+                 source: str = "strategy"):
         self.symbol = symbol
         self.side = side
         self.stop_loss = stop_loss
         self.take_profit = take_profit
         self.risk_pct = risk_pct
+        # "strategy": the signal comes from Run analysis. "scalp": the scanner just confirmed the scalp rule.
+        self.source = source
 
 
 class Engine:
@@ -122,6 +125,7 @@ class Engine:
         self.scanner_interval = 30
         self.scanner_last = 0
         self.last_setup_key = None
+        self.last_scalp = None  # last scalp read, used for the live narration
         self._events: deque = deque(maxlen=1000)
         self._seq = 0
         self._last_status = None
@@ -281,8 +285,13 @@ class Engine:
         self.emit("scanner", f"Setup ready: {s['direction']} {self.scanner_symbol} entry {s['entry']} "
                              f"stop {s['stop']} target {s['target']}", phase="IDLE", data=s)
         if self.mode == cfg.PAPER:
-            req = TradeRequest(self.scanner_symbol, s["direction"], s["stop"], s["target"], None)
+            req = TradeRequest(self.scanner_symbol, s["direction"], s["stop"], s["target"], None, source="scalp")
             self.execute(req, key=AuditLog.new_op_id())
+
+    def narration(self) -> dict:
+        """What the agent sees right now, in plain English. Read-only."""
+        with self._lock:
+            return narrate(self.last_scalp, self.scanner_on, self.mode, connected=self.adapter.connected)
 
     def scalp(self, symbol: str) -> dict:
         """Run the scalp rule on H1, M15, M5 and M1. Read-only: it never places an order."""
@@ -294,6 +303,7 @@ class Engine:
             if missing:
                 return {"ok": False, "reason": f"No candles for {symbol}: {', '.join(missing)}."}
             result = scalp_setup(series)
+            self.last_scalp = result
             self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
                       data={"valid": result["valid"], "direction": result["direction"]})
             return {"ok": True, "symbol": symbol, "scalp": result}
@@ -405,9 +415,9 @@ class Engine:
             session_active=session_flags(now),
             limits=self.limits,
             weekday_open=datetime.fromtimestamp(now, tz=timezone.utc).weekday() < 5,
-            signal_direction=sig.direction if sig else None,
-            signal_valid=sig.valid if sig else False,
-            signal_age=(now - sig.generated_at) if sig else None,
+            signal_direction=(req.side if req.source == "scalp" else (sig.direction if sig else None)),
+            signal_valid=(True if req.source == "scalp" else (sig.valid if sig else False)),
+            signal_age=(0.0 if req.source == "scalp" else ((now - sig.generated_at) if sig else None)),
             signal_max_age=self.settings.signal_max_age_seconds,
             entry=entry,
             stop=round(req.stop_loss, spec.digits) if spec else req.stop_loss,

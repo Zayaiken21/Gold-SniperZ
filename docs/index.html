@@ -59,7 +59,7 @@
         <div class="globe-caption">
           <div><span class="label">Phase</span> <span id="phase-label" class="value">DISCONNECTED</span></div>
           <div><span class="label">Market</span> <span id="analysis-symbol" class="value">XAUUSD</span></div>
-          <div class="legend"><span class="dot dot-cyan"></span>3 observe <span class="dot dot-violet"></span>6 validate <span class="dot dot-blue"></span>9 verify</div>
+          <div class="legend"><span class="dot dot-cyan"></span><span id="stage-observe">Observe</span> <span class="dot dot-violet"></span><span id="stage-validate">Validate</span> <span class="dot dot-blue"></span><span id="stage-verify">Verify</span></div>
         </div>
       </div>
 
@@ -69,6 +69,7 @@
           <button id="analyze-btn" class="btn btn-primary" type="button">Run analysis</button>
         </div>
         <p id="signal-summary" class="muted">No analysis yet</p>
+        <ol id="agent-feed" class="narration" aria-live="polite"></ol>
         <div id="conditions" class="conditions"></div>
       </div>
     </section>

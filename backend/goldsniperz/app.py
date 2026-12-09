@@ -213,6 +213,10 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     def scalp(body: AnalyzeRequest):
         return engine.scalp(body.symbol.upper())
 
+    @app.get("/api/agent/narration", dependencies=[Depends(auth)])
+    def narration():
+        return engine.narration()
+
     @app.get("/api/agent/scanner", dependencies=[Depends(auth)])
     def scanner_status():
         return engine.scanner_status()

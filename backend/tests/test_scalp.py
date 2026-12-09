@@ -143,3 +143,40 @@ def test_live_mode_never_places_an_order_automatically(tmp_path):
     engine.scalp = lambda symbol: _ready_scalp()
     engine.scanner_tick()
     assert adapter.send_calls == []
+
+
+def test_valid_scalp_setup_opens_a_paper_trade_through_the_checks(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, adapter = make_engine(tmp_path)  # clock is 10:00 UTC, inside the London session
+    adapter.bid, adapter.ask = 133.3, 133.4  # the live quote sits at the scalp entry
+    engine.scanner_set(enabled=True)
+    ready = _ready_scalp()
+    ready["scalp"]["target"], ready["scalp"]["reward_risk"] = 136.0, 1.63  # meets the 1.5 minimum
+    engine.scalp = lambda symbol: ready
+    engine.scanner_tick()
+    assert engine.audit.paper_open_positions(), "expected a paper position to be opened"
+
+
+def test_narration_explains_the_wait_at_each_stage():
+    from goldsniperz.scalp import narrate
+    ctx = {"h1_trend": "UP", "m15_trend": "UP", "m15_last_low": 132.8, "m15_last_high": 137.2, "price": 134.0}
+    observe = {"valid": False, "context": ctx, "direction": None,
+               "conditions": [{"name": "H1 and M15 aligned", "met": False, "detail": "H1 UP, M15 DOWN"}]}
+    assert narrate(observe, True, "PAPER")["stage"] == "OBSERVE"
+
+    validate = {"valid": False, "context": ctx, "direction": "BUY", "reason": "x",
+                "conditions": [{"name": "H1 and M15 aligned", "met": True, "detail": ""},
+                               {"name": "M15 liquidity trap at most recent swing", "met": False, "detail": "No recent sweep"}]}
+    out = narrate(validate, True, "PAPER")
+    assert out["stage"] == "VALIDATE"
+    assert any("132.80" in line for line in out["lines"])  # names the level it is waiting on
+
+    ready = {"valid": True, "context": ctx, "direction": "BUY", "entry": 133.4, "stop": 131.8,
+             "target": 135.0, "reward_risk": 1.63, "reason": "ok",
+             "conditions": [{"name": c, "met": True, "detail": ""} for c in (
+                 "H1 and M15 aligned", "M15 liquidity trap at most recent swing",
+                 "M5 or M1 structure shift after the sweep", "Target at opposing liquidity",
+                 "Reward:risk at least 1.5")]}
+    out = narrate(ready, True, "PAPER")
+    assert out["stage"] == "READY" and "Demo trade placed automatically" in out["lines"][-1]
+    assert "waiting for your click" in narrate(ready, True, "LIVE")["lines"][-1]

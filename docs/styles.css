@@ -481,3 +481,10 @@ code { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #a5f3fc
 /* Settings: checkbox row. */
 .check-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .check-row input { width: auto; }
+
+/* Agent narration: the plain-English account and the live stage labels. */
+.narration { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; font-size: 13px; line-height: 1.5; color: #cbd5e1; }
+.narration li { padding: 2px 0 2px 12px; border-left: 2px solid rgba(34, 211, 238, 0.35); }
+.narration li:last-child { color: #f1f5f9; border-left-color: rgba(167, 139, 250, 0.7); }
+.legend span[id^="stage-"] { transition: color 0.3s ease, text-shadow 0.3s ease; color: var(--muted); }
+.legend span.stage-active { color: #f1f5f9; text-shadow: 0 0 10px rgba(34, 211, 238, 0.6); }

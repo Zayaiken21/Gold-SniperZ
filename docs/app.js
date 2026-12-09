@@ -188,6 +188,25 @@ function renderSignal() {
   }
 }
 
+// -------------------------------------------------------------- narration
+// Plain-English account of what the agent sees and what it is waiting for.
+// Built by the backend from real market data; the stages light up as it moves.
+const STAGE_HIGHLIGHT = { OBSERVE: "observe", VALIDATE: "validate", VERIFY: "verify", READY: "verify" };
+async function refreshNarration() {
+  let n;
+  try {
+    n = await api("/api/agent/narration");
+  } catch (err) {
+    return; // keep the last text on screen while the backend is unreachable
+  }
+  $("agent-feed").replaceChildren(...n.lines.map((line) => el("li", {}, line)));
+  const active = STAGE_HIGHLIGHT[n.stage];
+  for (const k of ["observe", "validate", "verify"]) {
+    $(`stage-${k}`).classList.toggle("stage-active", k === active);
+  }
+  if (n.stage !== "IDLE") globe.setPhase(n.label);
+}
+
 // ------------------------------------------------------------------ scanner
 // Run analysis starts the scanner; pressing it again stops it. In PAPER (demo) mode the
 // backend trades each ready setup itself. In LIVE mode it only alerts and you confirm.
@@ -660,6 +679,7 @@ function wire() {
   setSide("BUY");
   setTab("activity");
   setInterval(refreshStatus, 5000);
+setInterval(refreshNarration, 4000);
   setInterval(refreshWatchlist, 5000);
   setInterval(refreshAccount, 5000);
   setInterval(refreshPositions, 5000);

@@ -13,6 +13,7 @@ closed bar. Nothing here places an order.
 from __future__ import annotations
 
 from .smc import detect_sweep, liquidity_levels, read_timeframe
+from .strategy import swing_points
 from .strategy import Candle
 
 TOLERANCE = 1e-9
@@ -30,7 +31,7 @@ def _result(valid: bool, reason: str, conditions: list[dict], **extra) -> dict:
     return out
 
 
-def scalp_setup(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
+def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
                 sweep_lookback: int = 8) -> dict:
     """Evaluate the scalp rule. `series` maps "H1", "M15", "M5", "M1" to closed candles."""
     conds: list[dict] = []
@@ -101,3 +102,93 @@ def scalp_setup(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
     return _result(valid, "Scalp setup confirmed" if valid else f"Not met: {failed}", conds,
                    direction=bias, entry=round(entry, 5), stop=round(stop, 5) if stop else None,
                    target=round(target, 5) if target else None, reward_risk=rr)
+
+
+def market_context(series: dict[str, list[Candle]]) -> dict:
+    """Plain facts about the market right now, for the narration. Read-only."""
+    ctx: dict = {"h1_trend": None, "m15_trend": None, "m15_last_low": None, "m15_last_high": None,
+                 "price": None, "m15_swings": 0}
+    if series.get("H1"):
+        ctx["h1_trend"] = read_timeframe(series["H1"])["trend"]
+    if series.get("M15"):
+        r = read_timeframe(series["M15"])
+        ctx.update({"m15_trend": r["trend"], "m15_last_low": r["last_low"], "m15_last_high": r["last_high"],
+                    "m15_swings": len(swing_points(series["M15"]))})
+    for tf in ("M1", "M5", "M15", "H1"):
+        if series.get(tf):
+            ctx["price"] = series[tf][-1].close
+            break
+    return ctx
+
+
+def scalp_setup(series: dict[str, list[Candle]], min_reward_risk: float = 1.5, sweep_lookback: int = 8) -> dict:
+    result = _scalp_rule(series, min_reward_risk, sweep_lookback)
+    result["context"] = market_context(series)
+    return result
+
+
+def _fmt(value) -> str:
+    return "n/a" if value is None else f"{value:,.2f}"
+
+
+STAGE_LABELS = {
+    "IDLE": "IDLE", "NO_DATA": "NO DATA", "OBSERVE": "OBSERVING",
+    "VALIDATE": "VALIDATING", "VERIFY": "VERIFYING", "READY": "SETUP READY",
+}
+
+
+def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = True) -> dict:
+    """Plain-English account of what the agent sees and what it is waiting for.
+
+    Built only from the rule's own conditions and the market facts it read. Nothing is predicted.
+    """
+    if not scanner_on:
+        return {"stage": "IDLE", "label": STAGE_LABELS["IDLE"],
+                "lines": ["Scanner is off. Press Run analysis to start watching XAUUSD."]}
+    if not connected:
+        return {"stage": "NO_DATA", "label": STAGE_LABELS["NO_DATA"],
+                "lines": ["MT5 is disconnected, so there is no market data to read yet."]}
+    if not result:
+        return {"stage": "OBSERVE", "label": STAGE_LABELS["OBSERVE"],
+                "lines": ["Scanner is starting. The first market read arrives in a few seconds."]}
+
+    ctx = result.get("context", {})
+    conds = {c["name"]: c for c in result.get("conditions", [])}
+    lines: list[str] = []
+    h1, m15 = ctx.get("h1_trend"), ctx.get("m15_trend")
+    lines.append(f"Reading H1 ({h1 or 'n/a'}) and M15 ({m15 or 'n/a'}) structure. "
+                 f"Price {_fmt(ctx.get('price'))}.")
+
+    aligned = conds.get("H1 and M15 aligned")
+    if not aligned or not aligned["met"]:
+        lines.append("Higher timeframes disagree. A scalp needs H1 and M15 pointing the same way, so I am waiting.")
+        return {"stage": "OBSERVE", "label": STAGE_LABELS["OBSERVE"], "lines": lines}
+
+    bias = result.get("direction") or ("BUY" if h1 == "UP" else "SELL")
+    level = ctx.get("m15_last_low") if bias == "BUY" else ctx.get("m15_last_high")
+    side_word = "low" if bias == "BUY" else "high"
+    lines.append(f"H1 and M15 both lean {bias}. Watching the most recent M15 swing {side_word} at {_fmt(level)} "
+                 f"for a liquidity trap.")
+
+    trap = conds.get("M15 liquidity trap at most recent swing")
+    if not trap or not trap["met"]:
+        lines.append(f"No sweep yet. A {bias} setup needs price to wick through {_fmt(level)} and close back "
+                     f"{'above' if bias == 'BUY' else 'below'} it.")
+        return {"stage": "VALIDATE", "label": STAGE_LABELS["VALIDATE"], "lines": lines}
+
+    lines.append(f"Liquidity trap confirmed: {trap['detail'].lower()}. Waiting for M5 or M1 to shift structure "
+                 f"{'up' if bias == 'BUY' else 'down'} after the sweep.")
+    confirm = conds.get("M5 or M1 structure shift after the sweep")
+    if not confirm or not confirm["met"]:
+        return {"stage": "VALIDATE", "label": STAGE_LABELS["VALIDATE"], "lines": lines}
+
+    lines.append("Confirmation found on the lower timeframe. Checking the target and reward-to-risk.")
+    if not result.get("valid"):
+        lines.append(f"Not ready: {result.get('reason', '')}.")
+        return {"stage": "VERIFY", "label": STAGE_LABELS["VERIFY"], "lines": lines}
+
+    lines.append(f"Ready: {result['direction']} entry {_fmt(result['entry'])}, stop {_fmt(result['stop'])}, "
+                 f"target {_fmt(result['target'])}, reward-to-risk {result['reward_risk']}. "
+                 + ("Demo trade placed automatically." if mode == "PAPER"
+                    else "Live mode: waiting for your click on the ticket."))
+    return {"stage": "READY", "label": STAGE_LABELS["READY"], "lines": lines}
