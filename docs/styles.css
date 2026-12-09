@@ -241,27 +241,27 @@ dialog form { padding: 20px; }
 .toast-error { border-color: rgba(248, 113, 113, 0.6); }
 
 /* ------------------------------------------------------- responsive */
-/* Wide desktop (1181px+): the dashboard fills the window exactly.
-   Each column scrolls internally; the globe takes whatever space is left. */
+/* Wide desktop (1181px+): the dashboard is centered at a maximum width and the
+   whole page scrolls normally. The side columns stay in view while you scroll. */
 @media (min-width: 1181px) {
-  html, body { height: 100%; overflow: hidden; }
-  body { display: flex; flex-direction: column; }
-  .topbar { flex: 0 0 auto; margin-bottom: 8px; }
-  .banner { flex: 0 0 auto; }
+  html, body { height: auto; overflow: auto; }
+  body { display: block; }
+  .topbar, .banner { max-width: 1400px; margin-left: auto; margin-right: auto; }
   .layout {
-    flex: 1 1 auto; min-height: 0; width: 100%;
-    grid-template-rows: minmax(0, 1fr) auto;
+    max-width: 1400px; width: 100%; margin: 0 auto; padding: 0 16px 16px;
+    grid-template-columns: 260px minmax(0, 1fr) 320px;
+    align-items: start;
   }
-  .watch, .center, .right { min-height: 0; }
-  .watch { overflow-y: auto; }
-  .right { overflow-y: auto; }
-  .right > * { flex-shrink: 0; }
-  .center { overflow: hidden; }
-  .globe-wrap { flex: 3 1 0; height: auto; min-height: 260px; }
-  .analysis { flex: 2 1 0; min-height: 0; overflow-y: auto; }
-  .bottom { height: clamp(170px, 26vh, 260px); min-height: 0; display: flex; flex-direction: column; }
-  .bottom .tab-panel:not([hidden]) { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-  .feed { max-height: none; }
+  .watch, .right {
+    position: sticky; top: 12px;
+    max-height: calc(100vh - 24px); overflow-y: auto;
+  }
+  .center { overflow: visible; }
+  .globe-wrap { height: 560px; flex: none; }
+  .analysis { flex: none; min-height: 0; overflow: visible; }
+  .bottom { height: auto; display: block; }
+  .bottom .tab-panel:not([hidden]) { max-height: 320px; overflow-y: auto; }
+  .feed { max-height: 320px; }
 }
 
 @media (max-width: 1180px) {
