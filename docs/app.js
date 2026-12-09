@@ -155,7 +155,7 @@ function selectSymbol(symbol) {
   // If the scanner is running, move it to the pair just clicked instead of leaving it on the old one.
   if ($("analyze-btn").dataset.scanning === "1") {
     api("/api/agent/scanner", { method: "POST", body: { enabled: true, symbol } })
-      .then(() => loadScanner())
+      .then(() => { loadScanner(); refreshLive(); })
       .catch((err) => toast(err.message, "error"));
   }
 }
@@ -230,6 +230,25 @@ async function refreshNarration() {
 }
 
 // ------------------------------------------------------------------ scanner
+// While the scanner runs, the full strategy panel refreshes on its own every 5 seconds, quietly
+// (no feed or audit rows). Clicking a pair refreshes it straight away.
+async function refreshLive() {
+  if ($("analyze-btn").dataset.scanning !== "1" || !state.token) return;
+  if (!state.status || state.status.connection !== "CONNECTED") return;
+  const symbol = state.selected;
+  try {
+    const res = await api("/api/agent/analyze", { method: "POST", body: { symbol, quiet: true } });
+    const scalpRes = await api("/api/agent/scalp", { method: "POST", body: { symbol, quiet: true } });
+    if (state.selected !== symbol) return;     // the pair changed while we waited
+    if (res.ok) state.signal = res.signal;
+    state.scalp = scalpRes.ok ? scalpRes.scalp : null;
+    renderSignal();
+  } catch (_) {
+    // A missed refresh is simply retried on the next tick.
+  }
+}
+setInterval(refreshLive, 5000);
+
 // Run analysis starts the scanner; pressing it again stops it. In PAPER (demo) mode the
 // backend trades each ready setup itself. In LIVE mode it only alerts and you confirm.
 $("markup-toggle").addEventListener("change", async (e) => {

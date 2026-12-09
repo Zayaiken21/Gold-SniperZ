@@ -141,6 +141,8 @@ class Engine:
     # ------------------------------------------------------------------ events
     def emit(self, kind: str, message: str, phase: str | None = None, data: dict | None = None,
              level: str = "info") -> dict:
+        if getattr(self, "_silent", False):
+            return {}          # quiet live refresh: no activity rows
         with self._lock:
             self._seq += 1
             event = {"seq": self._seq, "ts": time.time(), "kind": kind, "level": level,
@@ -349,7 +351,16 @@ class Engine:
                           data={"valid": result["valid"], "direction": result["direction"]})
             return {"ok": True, "symbol": symbol, "scalp": result}
 
-    def analyze(self, symbol: str, timeframe: str | None = None) -> dict:
+    def analyze(self, symbol: str, timeframe: str | None = None, quiet: bool = False) -> dict:
+        """Full analysis. quiet=True is used for the live refresh: same result, no feed or audit rows."""
+        with self._lock:
+            self._silent = quiet
+            try:
+                return self._analyze(symbol, timeframe)
+            finally:
+                self._silent = False
+
+    def _analyze(self, symbol: str, timeframe: str | None = None) -> dict:
         with self._lock:
             if not self.adapter.connected:
                 self.emit("analysis", f"Analysis of {symbol} refused: MT5 disconnected", phase="DISCONNECTED",
@@ -358,7 +369,8 @@ class Engine:
             tf = timeframe or self.primary_tf
             self.agent_status = f"Analysing {symbol} {tf}"
             self.emit("analysis", f"Analysis started: {symbol} {tf}/{self.htf_tf}/D1", phase="SCANNING")
-            self.audit.record("analysis_started", symbol=symbol, mode=self.mode, payload={"tf": tf})
+            if not self._silent:
+                self.audit.record("analysis_started", symbol=symbol, mode=self.mode, payload={"tf": tf})
             candles = {
                 tf: self.adapter.candles(symbol, tf, 300),
                 self.htf_tf: self.adapter.candles(symbol, self.htf_tf, 300),

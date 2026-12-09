@@ -56,6 +56,7 @@ class ScannerBody(BaseModel):
 class AnalyzeRequest(BaseModel):
     symbol: str = Field(pattern=SYMBOL_PATTERN)
     timeframe: Optional[Literal["M1", "M5", "M15", "M30", "H1", "H4", "D1"]] = None
+    quiet: bool = False
 
 
 class TradeBody(BaseModel):
@@ -228,11 +229,11 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     # ---------------------------------------------------------- analysis & config
     @app.post("/api/agent/analyze", dependencies=[Depends(write_guard)])
     def analyze(body: AnalyzeRequest):
-        return engine.analyze(body.symbol.upper(), body.timeframe)
+        return engine.analyze(body.symbol.upper(), body.timeframe, quiet=body.quiet)
 
     @app.post("/api/agent/scalp", dependencies=[Depends(write_guard)])
     def scalp(body: AnalyzeRequest):
-        return engine.scalp(body.symbol.upper())
+        return engine.scalp(body.symbol.upper(), quiet=body.quiet)
 
     @app.get("/api/agent/narration", dependencies=[Depends(auth)])
     def narration():

@@ -12,7 +12,7 @@ closed bar. Nothing here places an order.
 """
 from __future__ import annotations
 
-from .smc import detect_sweep, liquidity_levels, read_timeframe
+from .smc import detect_mss, detect_sweep, liquidity_levels, read_timeframe
 from .strategy import detect_bos, premium_discount, swing_points
 from .strategy import Candle
 
@@ -29,6 +29,62 @@ def _result(valid: bool, reason: str, conditions: list[dict], **extra) -> dict:
            "entry": None, "stop": None, "target": None, "reward_risk": None}
     out.update(extra)
     return out
+
+
+PULLBACK_MIN, PULLBACK_MAX = 0.382, 0.786
+
+
+def pullback_setup(m5: list[Candle], bias: str) -> dict | None:
+    """5-minute continuation or retracement. Price pulls back 38.2% to 78.6% into the last M5 impulse,
+    the pullback low (BUY) or high (SELL) is the stop, and M5 structure must resume in the trade direction
+    after that extreme. Read-only; returns None when any part is missing."""
+    swings = swing_points(m5)
+    if bias == "BUY":
+        highs = [x for x in swings if x.kind == "high"]
+        lows = [x for x in swings if x.kind == "low"]
+        if not highs:
+            return None
+        top = highs[-1]
+        below = [x for x in lows if x.index < top.index]
+        if not below:
+            return None
+        bottom = below[-1]
+        impulse = top.price - bottom.price
+        if impulse <= TOLERANCE:
+            return None
+        after = m5[top.index + 1:]
+        if not after:
+            return None
+        low_bar = min(range(top.index + 1, len(m5)), key=lambda i: m5[i].low)
+        retrace = (top.price - m5[-1].close) / impulse
+        stop = m5[low_bar].low
+        mss = detect_mss(m5)
+        resumed = mss is not None and mss["direction"] == "BUY" and mss["bar"] > low_bar
+        detail = f"Retraced {retrace:.1%} of the M5 impulse {bottom.price:.5f} to {top.price:.5f}"
+        resume = f"Structure shift up at bar {mss['bar']}" if resumed else "No M5 structure shift after the low"
+    else:
+        lows = [x for x in swings if x.kind == "low"]
+        highs = [x for x in swings if x.kind == "high"]
+        if not lows:
+            return None
+        bottom = lows[-1]
+        above = [x for x in highs if x.index < bottom.index]
+        if not above:
+            return None
+        top = above[-1]
+        impulse = top.price - bottom.price
+        if impulse <= TOLERANCE:
+            return None
+        high_bar = max(range(bottom.index + 1, len(m5)), key=lambda i: m5[i].high)
+        retrace = (m5[-1].close - bottom.price) / impulse
+        stop = m5[high_bar].high
+        mss = detect_mss(m5)
+        resumed = mss is not None and mss["direction"] == "SELL" and mss["bar"] > high_bar
+        detail = f"Retraced {retrace:.1%} of the M5 impulse {top.price:.5f} to {bottom.price:.5f}"
+        resume = f"Structure shift down at bar {mss['bar']}" if resumed else "No M5 structure shift after the high"
+    if not (PULLBACK_MIN <= retrace <= PULLBACK_MAX) or not resumed:
+        return None
+    return {"stop": stop, "detail": detail, "resume": resume}
 
 
 def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
@@ -63,25 +119,34 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
 
     trap = (sweep is not None and sweep["direction"] == bias and expected_level is not None
             and abs(sweep["level"] - expected_level) <= TOLERANCE)
-    conds.append(_cond("M15 liquidity trap at most recent swing", trap,
-                       f"Swept {sweep['level']:.5f}" if sweep else "No recent sweep"))
     if not trap:
-        return _result(False, "No liquidity trap on the most recent swing", conds)
-
-    sweep_time = m15[sweep["bar"]].time
-    confirm_tf = None
-    for tf in ("M5", "M1"):
-        mss = reads[tf]["mss"]
-        if mss and mss["direction"] == bias and series[tf][mss["bar"]].time > sweep_time:
-            confirm_tf = tf
-            break
-    conds.append(_cond("M5 or M1 structure shift after the sweep", confirm_tf is not None,
-                       f"Confirmed on {confirm_tf}" if confirm_tf else "No shift after the sweep"))
-    if confirm_tf is None:
-        return _result(False, "No structure shift after the sweep", conds)
-
-    entry = series[confirm_tf][-1].close
-    stop = stop_source
+        # No sweep: look for a 5-minute pullback continuation or retracement instead.
+        pb = pullback_setup(series["M5"], bias)
+        if pb is None:
+            conds.append(_cond("M15 liquidity trap at most recent swing", False,
+                               f"Swept {sweep['level']:.5f}" if sweep else "No recent sweep"))
+            return _result(False, "No liquidity trap on the most recent swing", conds)
+        conds.append(_cond("M5 pullback into the impulse", True, pb["detail"]))
+        conds.append(_cond("M5 structure resumes after the pullback", True, pb["resume"]))
+        entry = series["M5"][-1].close
+        stop = pb["stop"]
+        setup = "PULLBACK"
+    else:
+        conds.append(_cond("M15 liquidity trap at most recent swing", True, f"Swept {sweep['level']:.5f}"))
+        sweep_time = m15[sweep["bar"]].time
+        confirm_tf = None
+        for tf in ("M5", "M1"):
+            mss = reads[tf]["mss"]
+            if mss and mss["direction"] == bias and series[tf][mss["bar"]].time > sweep_time:
+                confirm_tf = tf
+                break
+        conds.append(_cond("M5 or M1 structure shift after the sweep", confirm_tf is not None,
+                           f"Confirmed on {confirm_tf}" if confirm_tf else "No shift after the sweep"))
+        if confirm_tf is None:
+            return _result(False, "No structure shift after the sweep", conds)
+        entry = series[confirm_tf][-1].close
+        stop = stop_source
+        setup = "SWEEP"
 
     # Premium/discount: the strategy's equilibrium of the M15 impulse leg. Buys belong in discount, sells in premium.
     pd = premium_discount(m15, detect_bos(m15))
@@ -113,8 +178,8 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
                        f"Reward:risk {rr}" if rr is not None else "Not computable"))
     valid = all(c["met"] for c in conds)
     failed = next((c["name"] for c in conds if not c["met"]), None)
-    return _result(valid, "Scalp setup confirmed" if valid else f"Not met: {failed}", conds,
-                   direction=bias, entry=round(entry, 5), stop=round(stop, 5) if stop else None,
+    return _result(valid, f"{setup.title()} setup confirmed" if valid else f"Not met: {failed}", conds,
+                   setup=setup, direction=bias, entry=round(entry, 5), stop=round(stop, 5) if stop else None,
                    target=round(target, 5) if target else None, reward_risk=rr)
 
 
