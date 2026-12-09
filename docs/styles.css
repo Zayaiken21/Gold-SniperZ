@@ -457,6 +457,21 @@ code { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #a5f3fc
 @media (max-width: 480px) { .grid-3 { grid-template-columns: 1fr 1fr; } .grid-3 .field:first-child { grid-column: 1 / -1; } }
 
 .trade-page a { text-decoration: none; color: inherit; }
+/* Wide screens: the account page uses two columns so everything fits without scrolling. */
+@media (min-width: 900px) {
+  .trade-layout { display: block; max-width: 1240px; columns: 2; column-gap: 12px; }
+  .trade-layout > * { break-inside: avoid; margin: 0 0 10px; }
+  .trade-layout > .notice { column-span: all; }
+  .trade-layout > .notice .plain { columns: 2; column-gap: 28px; }
+  .trade-layout > .notice .plain li { break-inside: avoid; }
+  .trade-layout .panel { padding: 12px 14px; }
+  .trade-layout .field { margin-bottom: 8px; }
+  .trade-layout .field input { min-height: 40px; }
+  .trade-layout h2 { margin-bottom: 8px; }
+}
+@media (min-width: 1280px) {
+  .trade-layout { columns: 3; max-width: 1360px; }
+}
 /* Sign-in and account tabs: a clear two-option switch. */
 .trade-layout .auth-tabs { padding: 4px; border-radius: 14px; background: rgba(2, 6, 23, 0.6); border: 1px solid rgba(148, 163, 184, 0.16); margin-bottom: 16px; }
 .trade-layout .auth-tabs .btn { border-color: transparent; background: transparent; color: #94a3b8; }
