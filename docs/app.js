@@ -151,10 +151,27 @@ const CONDITION_LABEL = { true: "MET", false: "NOT MET", null: "NOT EVALUATED" }
 function renderSignal() {
   const box = $("conditions");
   box.replaceChildren();
+  const scalp = state.scalp;
+  if (scalp) {
+    const key = scalp.valid ? "true" : "false";
+    box.append(el("div", { class: `cond cond-${key}` },
+      el("span", { class: "cond-name" }, "SCALP SETUP"),
+      el("span", { class: "cond-state" }, scalp.valid ? `${scalp.direction} READY` : "NOT READY"),
+      el("span", { class: "cond-detail" }, scalp.valid
+        ? `Entry ${scalp.entry} · Stop ${scalp.stop} · Target ${scalp.target} · R:R ${scalp.reward_risk}`
+        : scalp.reason)));
+    for (const c of scalp.conditions) {
+      const k = c.met === true ? "true" : c.met === false ? "false" : "null";
+      box.append(el("div", { class: `cond cond-${k}` },
+        el("span", { class: "cond-name" }, c.name),
+        el("span", { class: "cond-state" }, CONDITION_LABEL[k]),
+        el("span", { class: "cond-detail" }, c.detail)));
+    }
+  }
   const sig = state.signal;
   if (!sig) {
-    box.append(el("p", { class: "muted" }, "Run analysis to evaluate the enabled conditions for this symbol."));
-    $("signal-summary").textContent = "No analysis yet";
+    if (!scalp) box.append(el("p", { class: "muted" }, "Run analysis to evaluate the enabled conditions for this symbol."));
+    $("signal-summary").textContent = scalp ? (scalp.valid ? "Scalp setup ready" : "Scalp: no setup yet") : "No analysis yet";
     return;
   }
   $("signal-summary").textContent = sig.valid
@@ -188,6 +205,9 @@ async function runAnalysis() {
       return;
     }
     state.signal = res.signal;
+    // The scalp rule runs on the same request cycle. It only reports; it never places an order.
+    const scalpRes = await api("/api/agent/scalp", { method: "POST", body: { symbol } });
+    state.scalp = scalpRes.ok ? scalpRes.scalp : null;
     renderSignal();
     prefillTicket();
   } catch (err) {

@@ -205,6 +205,10 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     def analyze(body: AnalyzeRequest):
         return engine.analyze(body.symbol.upper(), body.timeframe)
 
+    @app.post("/api/agent/scalp", dependencies=[Depends(write_guard)])
+    def scalp(body: AnalyzeRequest):
+        return engine.scalp(body.symbol.upper())
+
     @app.post("/api/agent/mode", dependencies=[Depends(write_guard)])
     def set_mode(body: ModeRequest):
         return mapped(engine.set_mode, body.mode)

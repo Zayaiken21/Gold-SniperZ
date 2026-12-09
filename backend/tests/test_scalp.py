@@ -81,3 +81,24 @@ def test_missing_candles_are_reported():
     res = scalp_setup({"H1": [], "M15": [], "M5": [], "M1": []})
     assert not res["valid"]
     assert res["reason"] == "No H1 candles"
+
+
+def test_engine_scalp_scan_reports_without_placing_orders(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, adapter = make_engine(tmp_path)
+    adapter.candle_map = bullish_scenario()
+    result = engine.scalp("XAUUSD")
+    assert result["ok"] is True
+    # Default minimum reward-to-risk is 1.5, which this scenario does not reach, so it is reported, not traded.
+    assert result["scalp"]["valid"] is False
+    assert result["scalp"]["reason"] == "Not met: Reward:risk at least 1.5"
+    engine.scalp("XAUUSD")
+    assert adapter.send_calls == []  # the scan never sends an order
+
+
+def test_engine_scalp_scan_refuses_when_disconnected(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, _ = make_engine(tmp_path, connected=False)
+    result = engine.scalp("XAUUSD")
+    assert result["ok"] is False
+    assert "disconnected" in result["reason"]

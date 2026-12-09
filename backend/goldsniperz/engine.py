@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from . import config as cfg
 from .audit import AuditLog
 from .risk import LotSizing, RiskLimits, lot_on_step, reward_to_risk, size_position
+from .scalp import scalp_setup
 from .smc import read_timeframes
 from .strategy import ALL_CONDITIONS, DEFAULT_ENABLED, Signal, evaluate, session_flags
 
@@ -235,6 +236,20 @@ class Engine:
             "quote": {"bid": q.bid, "ask": q.ask, "time": q.time} if q else None,
             "candles": [c.__dict__ for c in candles],
         }
+
+    def scalp(self, symbol: str) -> dict:
+        """Run the scalp rule on H1, M15, M5 and M1. Read-only: it never places an order."""
+        with self._lock:
+            if not self.adapter.connected:
+                return {"ok": False, "reason": "MT5 disconnected; the scalp rule needs live market data."}
+            series = {tf: self.adapter.candles(symbol, tf, 300) for tf in ("H1", "M15", "M5", "M1")}
+            missing = [tf for tf, bars in series.items() if not bars]
+            if missing:
+                return {"ok": False, "reason": f"No candles for {symbol}: {', '.join(missing)}."}
+            result = scalp_setup(series)
+            self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
+                      data={"valid": result["valid"], "direction": result["direction"]})
+            return {"ok": True, "symbol": symbol, "scalp": result}
 
     def analyze(self, symbol: str, timeframe: str | None = None) -> dict:
         with self._lock:
