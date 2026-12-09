@@ -5,7 +5,7 @@
 //  * The UI never shows an order, position or close as done unless the backend says so.
 import { NeuralGlobe } from "./globe.js";
 
-const DEFAULT_API = "http://localhost:8000";
+const DEFAULT_API = "https://desktop-8gvrf5u.tail1bfa51.ts.net";
 const LIVE_PHRASE = "I AUTHORIZE LIVE TRADING";
 const RESUME_PHRASE = "RESUME ENTRIES";
 const MODE_LABEL = {

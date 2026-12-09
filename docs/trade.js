@@ -2,7 +2,7 @@
 // Nothing here stores a broker password. Only the server address (no secrets) is kept in localStorage.
 const API_KEY = "gsz.api";
 const SESSION_KEY = "gsz.session";
-const DEFAULT_API = "";
+const DEFAULT_API = "https://desktop-8gvrf5u.tail1bfa51.ts.net";
 
 const state = {
   api: safeGet(localStorage, API_KEY) || DEFAULT_API,
