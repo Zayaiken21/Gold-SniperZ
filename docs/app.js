@@ -17,7 +17,7 @@ const LOG_KINDS_FOR_NOTIFY = new Set(["connection", "emergency", "mode", "author
 
 const $ = (id) => document.getElementById(id);
 const state = {
-  api: localStorage.getItem("nt369.api") || DEFAULT_API,
+  api: DEFAULT_API,
   token: sessionStorage.getItem("nt369.token") || localStorage.getItem("nt369.token") || "",
   status: null,
   selected: "XAUUSD",
@@ -69,7 +69,7 @@ async function api(path, { method = "GET", body, idempotency } = {}) {
   try {
     res = await fetch(`${state.api}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
   } catch (err) {
-    throw new Error("Cannot reach the backend. Check the API address in Settings.");
+    throw new Error(`Cannot reach the backend at ${state.api}. On the PC, check the backend is running (Task Scheduler: GoldSniperZ Host), then open ${state.api}/api/health.`);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
@@ -646,8 +646,8 @@ function connectWs() {
 }
 
 // ----------------------------------------------------------------- settings
+try { localStorage.removeItem("nt369.api"); } catch (_) { /* storage may be blocked */ }
 function openSettings() {
-  $("api-url").value = state.api;
   $("api-token").value = state.token;
   $("remember-token").checked = !!localStorage.getItem("nt369.token");
   $("settings-dialog").showModal();
@@ -655,9 +655,7 @@ function openSettings() {
 
 async function saveSettings(event) {
   event.preventDefault();
-  state.api = $("api-url").value.trim().replace(/\/$/, "");
   state.token = $("api-token").value.trim();
-  localStorage.setItem("nt369.api", state.api);
   sessionStorage.setItem("nt369.token", state.token);
   if ($("remember-token").checked) localStorage.setItem("nt369.token", state.token);
   else localStorage.removeItem("nt369.token");
