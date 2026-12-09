@@ -216,7 +216,7 @@ class Engine:
             elif q is None:
                 out.append({"symbol": symbol, "available": True, "reason": "No quote"})
             else:
-                age = self._now() - q.time
+                age = self._now() - (q.time - int(self.settings.broker_utc_offset_seconds))
                 out.append({"symbol": symbol, "available": True, "bid": q.bid, "ask": q.ask,
                             "quote_time": q.time, "quote_age_seconds": age,
                             "spread_points": round((q.ask - q.bid) / spec.point, 1),
@@ -337,7 +337,7 @@ class Engine:
             spec=spec,
             bid=quote.bid if quote else None,
             ask=quote.ask if quote else None,
-            quote_time=quote.time if quote else None,
+            quote_time=(quote.time - int(self.settings.broker_utc_offset_seconds)) if quote else None,
             now=now,
             quote_max_age=self.settings.quote_max_age_seconds,
             session_active=session_flags(now),

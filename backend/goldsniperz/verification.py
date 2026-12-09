@@ -122,8 +122,10 @@ def check_freshness(c: TradeContext):
     if c.quote_time is None or c.bid is None or c.ask is None:
         return _fail("No quote available")
     age = c.now - c.quote_time
-    if age > c.quote_max_age:
-        return _fail(f"Quote is {age:.0f}s old (limit {c.quote_max_age:.0f}s)")
+    # Fail on a quote that is too old OR too far in the future (clock mismatch).
+    if abs(age) > c.quote_max_age:
+        return _fail(f"Quote time is {age:+.0f}s from this PC's clock (limit ±{c.quote_max_age:.0f}s). "
+                     "Check NT369_BROKER_UTC_OFFSET_HOURS in backend/.env")
     return _ok(f"Quote is {age:.0f}s old")
 
 

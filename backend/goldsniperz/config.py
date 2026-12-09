@@ -77,6 +77,8 @@ class Settings:
     mt5_server: str | None
     quote_max_age_seconds: float
     signal_max_age_seconds: float
+    # Broker server clock minus UTC, in seconds (e.g. 7200 for UTC+2). Set in NT369_BROKER_UTC_OFFSET_HOURS.
+    broker_utc_offset_seconds: float = 0.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -107,4 +109,5 @@ class Settings:
             mt5_server=os.getenv("MT5_SERVER") or None,
             quote_max_age_seconds=float(os.getenv("NT369_QUOTE_MAX_AGE", "10")),
             signal_max_age_seconds=float(os.getenv("NT369_SIGNAL_MAX_AGE", "300")),
+            broker_utc_offset_seconds=float(os.getenv("NT369_BROKER_UTC_OFFSET_HOURS", "0")) * 3600,
         )
