@@ -9,6 +9,14 @@ Set-Location $backend
 $python = Join-Path $backend ".venv\Scripts\python.exe"
 if (-not (Test-Path $python)) { Log "No .venv found. Run host\setup.ps1 first."; exit 1 }
 
+# Stop any backend left running from an earlier start. Ending the task stops this script but not
+# the backend it started, and that leftover would keep port 8000 and block the new one.
+Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
+    Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue
+    Log "stopped old backend process $($_.OwningProcess) that was using port 8000"
+}
+Start-Sleep -Seconds 2
+
 # Publish port 8000 through Funnel. Waits briefly for Tailscale to be ready after logon.
 $tailscale = Join-Path $env:ProgramFiles "Tailscale\tailscale.exe"
 if (Test-Path $tailscale) {
