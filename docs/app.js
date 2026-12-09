@@ -66,10 +66,17 @@ async function api(path, { method = "GET", body, idempotency } = {}) {
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (idempotency) headers["Idempotency-Key"] = idempotency;
   let res;
+  // A request that takes longer than this is reported as slow, not as unreachable.
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
   try {
-    res = await fetch(`${state.api}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined });
+    res = await fetch(`${state.api}${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, signal: controller.signal });
   } catch (err) {
-    throw new Error(`Cannot reach the backend at ${state.api}. On the PC, check the backend is running (Task Scheduler: GoldSniperZ Host), then open ${state.api}/api/health.`);
+    if (err.name === "AbortError")
+      throw new Error(`${path} took longer than 25 seconds. The backend is busy; try again in a moment.`);
+    throw new Error(`Could not reach ${path} on the backend. If this keeps happening, open ${state.api}/api/health on the PC's browser.`);
+  } finally {
+    clearTimeout(timer);
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
