@@ -172,6 +172,15 @@ function renderSignal() {
 
 async function runAnalysis() {
   const symbol = state.selected;
+  // Say exactly what is missing instead of failing quietly.
+  if (!state.token) {
+    toast("Open Settings and enter your token first.", "warning");
+    return;
+  }
+  if (!state.status || state.status.connection !== "CONNECTED") {
+    toast("MT5 is not connected, so there is no market data to analyse. Log in to MT5 on the PC and check the address in Settings.", "warning");
+    return;
+  }
   try {
     const res = await api("/api/agent/analyze", { method: "POST", body: { symbol } });
     if (!res.ok) {
