@@ -227,6 +227,13 @@ function ticketBody() {
   const sl = parseFloat($("sl").value);
   const tp = parseFloat($("tp").value);
   const riskRaw = $("risk").value.trim();
+  // Empty or invalid numbers would be sent as null and fail with an unclear message.
+  if (!Number.isFinite(sl) || !Number.isFinite(tp)) {
+    throw new Error("Enter a stop-loss and take-profit first. Run Analysis to fill them in.");
+  }
+  if (riskRaw && !Number.isFinite(parseFloat(riskRaw))) {
+    throw new Error("Risk % must be a number, or left empty for the backend default.");
+  }
   const body = { symbol: state.selected, side, stop_loss: sl, take_profit: tp };
   if (riskRaw) body.risk_pct = parseFloat(riskRaw);
   return body;
