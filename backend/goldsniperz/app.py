@@ -46,7 +46,6 @@ class EmergencyRequest(BaseModel):
 
 class ScannerBody(BaseModel):
     enabled: bool
-    auto_paper: bool = False
 
 
 class AnalyzeRequest(BaseModel):
@@ -220,7 +219,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
 
     @app.post("/api/agent/scanner", dependencies=[Depends(write_guard)])
     def scanner_set(body: ScannerBody):
-        return engine.scanner_set(body.enabled, body.auto_paper)
+        return engine.scanner_set(body.enabled)
 
     @app.post("/api/agent/mode", dependencies=[Depends(write_guard)])
     def set_mode(body: ModeRequest):

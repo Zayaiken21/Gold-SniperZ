@@ -118,12 +118,13 @@ def test_scanner_is_off_by_default_and_never_scans(tmp_path):
     engine.scanner_tick()
     assert calls == []
     assert engine.scanner_status()["enabled"] is False
+    assert engine.scanner_status()["auto_trade"] is False
 
 
 def test_paper_auto_trade_places_each_setup_once(tmp_path):
     from tests.test_engine_gates import make_engine
     engine, _ = make_engine(tmp_path)
-    engine.scanner_set(enabled=True, auto_paper=True)
+    engine.scanner_set(enabled=True)
     engine.scalp = lambda symbol: _ready_scalp()
     orders = []
     engine.execute = lambda req, key, deviation=10: orders.append((req.side, req.stop_loss, req.take_profit)) or {}
@@ -137,7 +138,7 @@ def test_live_mode_never_places_an_order_automatically(tmp_path):
     from tests.test_engine_gates import make_engine
     from goldsniperz import config as cfg
     engine, adapter = make_engine(tmp_path)
-    engine.scanner_set(enabled=True, auto_paper=True)
+    engine.scanner_set(enabled=True)
     engine.mode = cfg.LIVE
     engine.scalp = lambda symbol: _ready_scalp()
     engine.scanner_tick()

@@ -88,6 +88,7 @@ globe.setPhase("DISCONNECTED");
 
 // ------------------------------------------------------------------- header
 function renderHeader(s) {
+  $("ticket-panel").hidden = s.mode !== "LIVE";
   const conn = s.connection;
   const connPill = $("conn-pill");
   connPill.textContent = conn;
@@ -188,28 +189,27 @@ function renderSignal() {
 }
 
 // ------------------------------------------------------------------ scanner
-async function loadScanner() {
-  const s = await api("/api/agent/scanner");
-  $("scanner-on").checked = s.enabled;
-  $("scanner-auto").checked = s.auto_paper;
-  $("scanner-note").textContent = s.enabled
-    ? `Scanning ${s.symbol} every ${s.interval_seconds} seconds.`
-    : "Scanner off. Nothing is scanned or traded until you turn it on.";
+// Run analysis starts the scanner; pressing it again stops it. In PAPER (demo) mode the
+// backend trades each ready setup itself. In LIVE mode it only alerts and you confirm.
+function setScannerButton(on) {
+  $("analyze-btn").textContent = on ? "Stop analysis" : "Run analysis";
+  $("analyze-btn").dataset.scanning = on ? "1" : "0";
 }
 
-async function setScanner() {
-  const enabled = $("scanner-on").checked;
-  const autoPaper = $("scanner-auto").checked;
-  if (autoPaper && !confirm("Auto-trade places PAPER (demo) trades automatically when a setup is ready. Live orders always need your click. Turn it on?")) {
-    $("scanner-auto").checked = false;
-    return;
-  }
+async function loadScanner() {
+  const s = await api("/api/agent/scanner");
+  setScannerButton(s.enabled);
+  $("signal-summary").textContent = s.enabled
+    ? `Scanning ${s.symbol} every ${s.interval_seconds} seconds (${s.mode === "PAPER" ? "demo trades placed automatically" : s.mode === "LIVE" ? "alerts only, live orders need your click" : "analysis only"}).`
+    : $("signal-summary").textContent;
+}
+
+async function toggleScanner() {
+  const on = $("analyze-btn").dataset.scanning !== "1";
   try {
-    const res = await api("/api/agent/scanner", { method: "POST", body: { enabled, auto_paper: autoPaper } });
-    $("scanner-auto").checked = res.auto_paper;
-    $("scanner-note").textContent = res.note
-      || (res.enabled ? `Scanning ${res.symbol} every ${res.interval_seconds} seconds.`
-                      : "Scanner off. Nothing is scanned or traded until you turn it on.");
+    const res = await api("/api/agent/scanner", { method: "POST", body: { enabled: on } });
+    setScannerButton(res.enabled);
+    if (res.note) toast(res.note, "warning");
   } catch (err) {
     toast(err.message, "error");
   }
@@ -642,9 +642,11 @@ function boot() {
 function wire() {
   $("settings-btn").addEventListener("click", openSettings);
   $("settings-form").addEventListener("submit", saveSettings);
-  $("analyze-btn").addEventListener("click", runAnalysis);
-  $("scanner-on").addEventListener("change", setScanner);
-  $("scanner-auto").addEventListener("change", setScanner);
+  $("analyze-btn").addEventListener("click", async () => {
+    const starting = $("analyze-btn").dataset.scanning !== "1";
+    await toggleScanner();
+    if (starting) runAnalysis();
+  });
   loadScanner().catch(() => {});
   $("side-buy").addEventListener("click", () => setSide("BUY"));
   $("side-sell").addEventListener("click", () => setSide("SELL"));

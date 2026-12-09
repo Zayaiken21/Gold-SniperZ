@@ -69,11 +69,6 @@
           <button id="analyze-btn" class="btn btn-primary" type="button">Run analysis</button>
         </div>
         <p id="signal-summary" class="muted">No analysis yet</p>
-        <div class="scanner-row">
-          <label class="check-row"><input id="scanner-on" type="checkbox" /> Scanner on</label>
-          <label class="check-row"><input id="scanner-auto" type="checkbox" /> Auto-trade PAPER (demo)</label>
-        </div>
-        <p id="scanner-note" class="muted small">Scanner off. Nothing is scanned or traded until you turn it on.</p>
         <div id="conditions" class="conditions"></div>
       </div>
     </section>
@@ -90,7 +85,7 @@
         <div class="kv"><span>Risk exposure</span><b id="risk-exposure">—</b></div>
       </div>
 
-      <div class="panel glass ticket">
+      <div class="panel glass ticket" id="ticket-panel">
         <h2>Trade ticket</h2>
         <p class="muted small">Values are suggestions from the last analysis. The backend recalculates lot size and re-runs all 18 checks.</p>
         <div class="side-toggle">
