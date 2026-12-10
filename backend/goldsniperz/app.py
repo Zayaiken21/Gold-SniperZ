@@ -119,6 +119,9 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     news = NewsService(load_sources(news_path))
     engine = Engine(settings, adapter, audit, limits=RiskLimits(), news=news)
     limiter = RateLimiter(per_minute=30)
+    # Analysis and chart requests run every few seconds while the scanner is on. They get their own
+    # limit so they cannot starve the trade limit or the chart updates.
+    chart_limiter = RateLimiter(per_minute=600)
 
     app = FastAPI(title="Gold SniperZ API", version="0.2.0", docs_url=None, redoc_url=None)
     app.state.engine = engine
@@ -155,6 +158,11 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
         client = request.client.host if request.client else "unknown"
         if not limiter.allow(client):
             raise HTTPException(status_code=429, detail="Rate limit exceeded")
+
+    def analysis_guard(request: Request, _: None = Depends(auth)) -> None:
+        client = request.client.host if request.client else "unknown"
+        if not chart_limiter.allow(client):
+            raise HTTPException(status_code=429, detail="Too many analysis requests; slow down for a moment.")
 
     def idem_key(value: str | None) -> str:
         if not value or not (8 <= len(value) <= 64):
@@ -231,11 +239,11 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
         return {"exported_at": time.time(), "events": audit.export()}
 
     # ---------------------------------------------------------- analysis & config
-    @app.post("/api/agent/analyze", dependencies=[Depends(write_guard)])
+    @app.post("/api/agent/analyze", dependencies=[Depends(analysis_guard)])
     def analyze(body: AnalyzeRequest):
         return engine.analyze(body.symbol.upper(), body.timeframe, quiet=body.quiet)
 
-    @app.post("/api/agent/scalp", dependencies=[Depends(write_guard)])
+    @app.post("/api/agent/scalp", dependencies=[Depends(analysis_guard)])
     def scalp(body: AnalyzeRequest):
         return engine.scalp(body.symbol.upper(), quiet=body.quiet)
 
@@ -247,11 +255,11 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     def scanner_status():
         return engine.scanner_status()
 
-    @app.post("/api/agent/chart-switch", dependencies=[Depends(write_guard)])
+    @app.post("/api/agent/chart-switch", dependencies=[Depends(analysis_guard)])
     def chart_switch(body: ChartSwitchBody):
         return engine.chart_switch(body.symbol.upper())
 
-    @app.post("/api/agent/markup", dependencies=[Depends(write_guard)])
+    @app.post("/api/agent/markup", dependencies=[Depends(analysis_guard)])
     def markup(body: MarkupBody):
         return engine.set_markup(body.enabled)
 
