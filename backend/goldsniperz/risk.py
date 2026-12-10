@@ -21,7 +21,7 @@ class RiskLimits:
     min_rr: float = 1.5
     max_spread_points: float = 60.0
     max_slippage_points: float = 20.0
-    allowed_sessions: tuple = ("LONDON", "NEW_YORK")
+    allowed_sessions: tuple = ("ASIAN", "LONDON", "NEW_YORK")
     min_margin_level_after_pct: float = 200.0
 
     _BOUNDS = {

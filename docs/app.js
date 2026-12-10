@@ -95,6 +95,7 @@ globe.setPhase("DISCONNECTED");
 
 // ------------------------------------------------------------------- header
 function renderHeader(s) {
+  $("max-open-wrap").hidden = s.mode === "ANALYSIS_ONLY";
   $("ticket-panel").hidden = s.mode !== "LIVE";
   const conn = s.connection;
   const connPill = $("conn-pill");
@@ -258,6 +259,23 @@ $("markup-toggle").addEventListener("change", async (e) => {
   } catch (err) {
     e.target.checked = !e.target.checked;
     toast(err.message, "error");
+  }
+});
+
+// Max open positions: shown only in PAPER or LIVE, where trades can be placed.
+async function loadMaxOpen() {
+  const limits = await api("/api/risk/limits");
+  $("max-open").value = String(limits.max_open_positions);
+}
+
+$("max-open").addEventListener("change", async (e) => {
+  const n = Number(e.target.value);
+  try {
+    await api("/api/risk/limits", { method: "PUT", body: { updates: { max_open_positions: n } } });
+    toast(`Max open positions set to ${n}`, "info");
+  } catch (err) {
+    toast(err.message, "error");
+    loadMaxOpen().catch(() => {});
   }
 });
 
@@ -717,6 +735,7 @@ function wire() {
     if (starting) runAnalysis();
   });
   loadScanner().catch(() => {});
+  loadMaxOpen().catch(() => {});
   $("side-buy").addEventListener("click", () => setSide("BUY"));
   $("side-sell").addEventListener("click", () => setSide("SELL"));
   $("preview-btn").addEventListener("click", preview);

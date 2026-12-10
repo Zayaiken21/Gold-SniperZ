@@ -181,7 +181,7 @@ def evaluate(
     candles: dict[str, list[Candle]],
     enabled: frozenset[str],
     now_ts: int,
-    allowed_sessions: tuple = ("LONDON", "NEW_YORK"),
+    allowed_sessions: tuple = ("ASIAN", "LONDON", "NEW_YORK"),
 ) -> Signal:
     """Evaluate enabled conditions on the primary timeframe, confirmed by the higher timeframe."""
     signal = Signal(symbol=symbol, timeframe=primary_tf, direction=None, generated_at=now_ts)

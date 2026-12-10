@@ -186,7 +186,9 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
 def market_context(series: dict[str, list[Candle]]) -> dict:
     """Plain facts about the market right now, for the narration. Read-only."""
     ctx: dict = {"h1_trend": None, "m15_trend": None, "m15_last_low": None, "m15_last_high": None,
-                 "price": None, "m15_swings": 0}
+                 "m5_trend": None, "price": None, "m15_swings": 0}
+    if series.get("M5"):
+        ctx["m5_trend"] = read_timeframe(series["M5"])["trend"]
     if series.get("H1"):
         ctx["h1_trend"] = read_timeframe(series["H1"])["trend"]
     if series.get("M15"):
@@ -262,6 +264,8 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
     conds = {c["name"]: c for c in result.get("conditions", [])}
     lines: list[str] = []
     h1, m15 = ctx.get("h1_trend"), ctx.get("m15_trend")
+    m5 = ctx.get("m5_trend")
+    lines.append(f"5-minute structure: {m5 or 'n/a'}. Pullbacks of 38% to 79% into it are the continuation entries.")
     lines.append(f"Reading H1 ({h1 or 'n/a'}) and M15 ({m15 or 'n/a'}) structure. "
                  f"Price {_fmt(ctx.get('price'))}.")
 
