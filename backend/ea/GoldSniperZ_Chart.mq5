@@ -11,7 +11,6 @@ input string CommandFile   = "goldsniperz_chart_default.txt"; // set to goldsnip
 input int    PollSeconds   = 2;                                // how often to read the command file
 input int    TextWidthChars = 58;                              // wrap width of the on-chart explanation
 input bool   ShowLivePrice  = true;                            // live bid/ask line, updated every second
-input bool   CenterText     = true;                            // centre the explanation on the chart each refresh (false: keep where you dragged it)
 
 string g_last_status_id = "";
 string g_last_status_action = "";
@@ -86,21 +85,92 @@ void UpdateLivePrice()
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    int    dg  = (int)SymbolInfoInteger(_Symbol, SYMBOL_DIGITS);
    string obj = PREFIX + "live";
-   if(ObjectFind(0, obj) < 0)
+   bool created = (ObjectFind(0, obj) < 0);
+   if(created)
    {
       ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);    // top-left: always inside the chart
-      ObjectSetInteger(0, obj, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
-      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, 10);
-      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, 22);
       ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 10);
       ObjectSetInteger(0, obj, OBJPROP_COLOR, clrAqua);
-      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);
+      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);     // drag it with the mouse
+      ObjectSetInteger(0, obj, OBJPROP_SELECTED, false);
+      ObjectSetInteger(0, obj, OBJPROP_BACK, false);
       ObjectSetString(0, obj, OBJPROP_FONT, "Consolas");
+   }
+   // Every update: top-left anchoring. This also fixes a live line made by an older version, which was anchored to the right.
+   ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetInteger(0, obj, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+   if(created || LineOffChart(obj) || LiveAtDefault(obj))
+   {
+      int x, y;
+      LiveDefaultPosition(x, y);
+      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y);
    }
    string text = "LIVE  " + _Symbol + "  bid " + DoubleToString(bid, dg) + "  ask " + DoubleToString(ask, dg)
                + "  updated " + TimeToString(TimeCurrent(), TIME_SECONDS);
    ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ChartRedraw();
+}
+
+// True when a label sits outside the chart window, so it cannot be seen or clicked.
+bool LineOffChart(string obj)
+{
+   int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+   int x = (int)ObjectGetInteger(0, obj, OBJPROP_XDISTANCE);
+   int y = (int)ObjectGetInteger(0, obj, OBJPROP_YDISTANCE);
+   return(x < 0 || y < 0 || x > w - 60 || y > h - 16);
+}
+
+// The live line starts at its default spot (below the explanation) until it is dragged.
+bool LiveAtDefault(string obj)
+{
+   return(ObjectGetInteger(0, obj, OBJPROP_XDISTANCE) == 10 && ObjectGetInteger(0, obj, OBJPROP_YDISTANCE) == 22
+          && ObjectFind(0, PREFIX + "text_0") >= 0);
+}
+
+int TextRows()
+{
+   int r = 0;
+   while(ObjectFind(0, PREFIX + "text_" + IntegerToString(r)) >= 0)
+      r++;
+   return(r);
+}
+
+// Below the explanation box when there is one, otherwise top-left.
+void LiveDefaultPosition(int &x, int &y)
+{
+   string first = PREFIX + "text_0";
+   if(ObjectFind(0, first) >= 0)
+   {
+      x = (int)ObjectGetInteger(0, first, OBJPROP_XDISTANCE);
+      y = (int)ObjectGetInteger(0, first, OBJPROP_YDISTANCE) + TextRows() * 16 + 12;
+   }
+   else
+   {
+      x = 10;
+      y = 22;
+   }
+}
+
+// Dragging any line of the explanation moves the whole box: the first line follows the mouse, the rest follow it.
+void OnChartEvent(const int id, const long &lparam, const double &dparam, const string &sparam)
+{
+   if(id != CHARTEVENT_OBJECT_DRAG)
+      return;
+   string prefix = PREFIX + "text_";
+   if(StringFind(sparam, prefix) != 0)
+      return;
+   int row = (int)StringToInteger(StringSubstr(sparam, StringLen(prefix)));
+   int x = (int)ObjectGetInteger(0, sparam, OBJPROP_XDISTANCE);
+   int y = (int)ObjectGetInteger(0, sparam, OBJPROP_YDISTANCE) - row * 16;
+   int rows = TextRows();
+   for(int r = 0; r < rows; r++)
+   {
+      string obj = prefix + IntegerToString(r);
+      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
+      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y + r * 16);
+   }
    ChartRedraw();
 }
 
@@ -312,8 +382,8 @@ int DrawExplanation(string text)
    int box_h = rows * 16 + 8;
    int x, y;
    string first = PREFIX + "text_0";
-   if(CenterText || ObjectFind(0, first) < 0)
-   {
+   if(ObjectFind(0, first) < 0)
+   {                                  // first time: centred. After that, it stays where it was dragged.
       x = (w - box_w) / 2;
       y = (h - box_h) / 2;
    }

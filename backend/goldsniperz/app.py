@@ -118,6 +118,12 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     news_path = Path(os.getenv("NT369_NEWS_SOURCES", str(Path(__file__).resolve().parent.parent / "news_sources.json")))
     news = NewsService(load_sources(news_path))
     engine = Engine(settings, adapter, audit, limits=RiskLimits(), news=news)
+    if start_background:
+        # A restart always opens on the default pair, not the last one traded: send the MT5 chart back to XAUUSD.
+        try:
+            engine.chart.switch("XAUUSD")
+        except Exception:
+            logging.getLogger("goldsniperz").warning("Could not send the default chart switch at startup")
     limiter = RateLimiter(per_minute=30)
     # Analysis and chart requests run every few seconds while the scanner is on. They get their own
     # limit so they cannot starve the trade limit or the chart updates.
