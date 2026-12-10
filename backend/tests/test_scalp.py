@@ -66,7 +66,7 @@ def test_no_setup_when_h1_and_m15_disagree():
     scenario["H1"] = bars_from(down_cycles(12), 3600)
     res = scalp_setup(scenario, min_reward_risk=1.0)
     assert not res["valid"]
-    assert res["reason"] == "H1 and M15 do not agree on direction"
+    assert res["reason"] == "H1 trend opposes the M15 direction"
 
 
 def test_no_setup_without_a_structure_shift_on_m5_or_m1():
@@ -176,12 +176,12 @@ def test_narration_explains_the_wait_at_each_stage():
     from goldsniperz.scalp import narrate
     ctx = {"h1_trend": "UP", "m15_trend": "UP", "m15_last_low": 132.8, "m15_last_high": 137.2, "price": 134.0}
     observe = {"valid": False, "context": ctx, "direction": None,
-               "conditions": [{"name": "H1 and M15 aligned", "met": False, "detail": "H1 UP, M15 DOWN"}]}
+               "conditions": [{"name": "Higher timeframe not against M15", "met": False, "detail": "H1 UP, M15 DOWN"}]}
     assert narrate(observe, True, "PAPER")["stage"] == "OBSERVE"
 
     validate = {"valid": False, "context": ctx, "direction": "BUY", "reason": "x",
-                "conditions": [{"name": "H1 and M15 aligned", "met": True, "detail": ""},
-                               {"name": "M15 liquidity trap at most recent swing", "met": False, "detail": "No recent sweep"}]}
+                "conditions": [{"name": "Higher timeframe not against M15", "met": True, "detail": ""},
+                               {"name": "Entry trigger", "met": False, "detail": "no sweep yet"}]}
     out = narrate(validate, True, "PAPER")
     assert out["stage"] == "VALIDATE"
     assert any("132.80" in line for line in out["lines"])  # names the level it is waiting on
@@ -189,8 +189,8 @@ def test_narration_explains_the_wait_at_each_stage():
     ready = {"valid": True, "context": ctx, "direction": "BUY", "entry": 133.4, "stop": 131.8,
              "target": 135.0, "reward_risk": 1.63, "reason": "ok",
              "conditions": [{"name": c, "met": True, "detail": ""} for c in (
-                 "H1 and M15 aligned", "M15 liquidity trap at most recent swing",
-                 "M5 or M1 structure shift after the sweep", "Target at opposing liquidity",
+                 "Higher timeframe not against M15", "Entry trigger",
+                 "Target at opposing liquidity",
                  "Reward:risk at least 1.5")]}
     out = narrate(ready, True, "PAPER")
     assert out["stage"] == "READY" and "Demo trade placed automatically" in out["lines"][-1]
@@ -257,3 +257,52 @@ def test_chart_status_reads_what_the_ea_reported(tmp_path):
     bridge.status_path.write_text("chart_symbol=EURUSD\nresult=OK\n", encoding="utf-8")
     status = bridge.read_status()
     assert status["chart_symbol"] == "EURUSD" and status["result"] == "OK"
+
+
+def test_ranging_h1_does_not_block_a_scalp():
+    scenario = bullish_scenario()
+    scenario["H1"] = bars_from([100.0 + (i % 2) * 0.1 for i in range(40)], 3600)
+    res = scalp_setup(scenario, min_reward_risk=1.0)
+    assert read_timeframe(scenario["H1"])["trend"] == "RANGE"
+    assert res["valid"], res["reason"]
+    assert res["conditions"][0]["name"] == "Higher timeframe not against M15"
+
+
+def test_stop_sits_a_buffer_beyond_the_sweep():
+    res = scalp_setup(bullish_scenario(), min_reward_risk=1.0)
+    low_wick = res["stop"]
+    sweep_low = bullish_scenario()["M15"][-1].low
+    assert low_wick < sweep_low
+
+
+def test_confluences_are_counted_but_never_block(monkeypatch):
+    res = scalp_setup(bullish_scenario(), min_reward_risk=1.0)
+    names = {c["name"] for c in res["confluences"]}
+    assert {"H1 agrees", "M5 agrees", "M1 agrees"} <= names
+    assert res["score"] == sum(1 for c in res["confluences"] if c["met"])
+
+
+def test_pullback_needs_a_38_to_79_percent_retrace_and_a_structure_shift(monkeypatch):
+    from goldsniperz import scalp as scalp_mod
+    m5 = bars_from(up_cycles(12, start=100, step=3), 300, wick=0.1)
+    swings = scalp_mod.swing_points(m5)
+    top = [x for x in swings if x.kind == "high"][-1]
+    bottom = [x for x in swings if x.kind == "low" and x.index < top.index][-1]
+    impulse = top.price - bottom.price
+    half = top.price - 0.5 * impulse
+    # Force a bullish structure shift so only the retrace band decides.
+    monkeypatch.setattr(scalp_mod, "detect_mss",
+                        lambda c, **k: {"direction": "BUY", "bar": len(c) - 1, "level": 0.0, "trend_before": "DOWN"})
+    # Keep the impulse top as the last confirmed high: end the base at its cycle, then retrace to halfway,
+    # then one bar that recovers a little so the low is confirmed and a structure shift can follow it.
+    base = m5[:top.index + 2]
+    t = m5[-1].time
+    m5_half = base + [Candle(t, half, half + 0.1, half - 0.1, half),
+                      Candle(t + 300, half + 0.2, half + 0.3, half + 0.1, half + 0.2)]
+    pb = scalp_mod.pullback_setup(m5_half, "BUY")
+    assert pb is not None and pb["stop"] < half
+    m5_shallow = base + [Candle(t, top.price - 0.05 * impulse, top.price, top.price - 0.1 * impulse,
+                                top.price - 0.05 * impulse),
+                         Candle(t + 300, top.price - 0.04 * impulse, top.price, top.price - 0.06 * impulse,
+                                top.price - 0.04 * impulse)]
+    assert scalp_mod.pullback_setup(m5_shallow, "BUY") is None

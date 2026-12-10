@@ -1,23 +1,35 @@
-"""Scalp setups: a liquidity trap on M15 aligned with H1 and M15 trend, confirmed on M5 or M1.
+"""Scalp rule (v2): trade with the M15 direction, on a 15-minute or 5-minute liquidity trap or a 5-minute pullback.
 
-A BUY setup needs all of these, in order:
-  1. H1 and M15 trends both UP (BUY) or both DOWN (SELL).
-  2. M15 sweeps the most recent swing low (BUY) or swing high (SELL). That is the liquidity trap.
-  3. M5 or M1 shows a market structure shift in the trade direction after the sweep.
-  4. A target exists at the nearest opposing liquidity level.
-  5. Reward-to-risk is at least `min_reward_risk`.
+Hard gates, all required for a setup to be valid:
+  1. M15 is trending (its direction is the trade direction).
+  2. H1 is not trending against M15. H1 may range.
+  3. Entry trigger, one of:
+       a. Liquidity trap: M15 or M5 wicks through its most recent swing low (BUY) or high (SELL) and closes back,
+          then M5 or M1 shifts structure in the trade direction after the sweep.
+       b. 5-minute pullback: price retraces 38.2% to 78.6% of the last M5 impulse, then M5 structure resumes.
+  4. Premium/discount: a BUY enters in discount of the M15 break leg, a SELL in premium.
+  5. Target: the nearest opposing liquidity or equilibrium on M15, M5 or H1 that pays at least min_reward_risk.
 
-Pure functions over closed candles. The last candle of each series is treated as the latest
-closed bar. Nothing here places an order.
+Soft confluences (counted and shown, never block a trade): H1 agrees, M5 agrees, M1 agrees, the stop sits
+on a swing level, and reward:risk of 2 or better.
+
+The stop sits just beyond the sweep or pullback extreme, with a small buffer from the average M5 bar range.
+Pure functions over closed candles. The last candle of each series is the latest closed bar. Nothing here places an order.
 """
 from __future__ import annotations
 
 from .smc import detect_mss, detect_sweep, liquidity_levels, read_timeframe
-from .strategy import detect_bos, premium_discount, swing_points
-from .strategy import Candle
+from .strategy import Candle, detect_bos, premium_discount, swing_points
 
 TOLERANCE = 1e-9
 TREND_TO_DIRECTION = {"UP": "BUY", "DOWN": "SELL"}
+PULLBACK_MIN, PULLBACK_MAX = 0.382, 0.786
+STOP_BUFFER_RANGE = 0.2     # stop sits this fraction of the average M5 bar range beyond the extreme
+RANGE_BARS = 14             # bars used for the average M5 range
+TOUCH_RANGES = 1.5          # a stop within this many average M5 ranges of a swing counts as sitting on it
+SCORE_RR = 2.0              # soft confluence: reward:risk of at least this
+SWEEP_LOOKBACK = 8
+TF_ORDER = ("H1", "M15", "M5", "M1")
 
 
 def _cond(name: str, met: bool, detail: str) -> dict:
@@ -26,9 +38,27 @@ def _cond(name: str, met: bool, detail: str) -> dict:
 
 def _result(valid: bool, reason: str, conditions: list[dict], **extra) -> dict:
     out = {"valid": valid, "reason": reason, "conditions": conditions, "direction": None,
-           "entry": None, "stop": None, "target": None, "reward_risk": None}
+           "entry": None, "stop": None, "target": None, "reward_risk": None, "score": 0, "confluences": []}
     out.update(extra)
     return out
+
+
+def _avg_range(candles: list[Candle], n: int = RANGE_BARS) -> float:
+    recent = candles[-n:]
+    if not recent:
+        return 0.0
+    return sum(c.high - c.low for c in recent) / len(recent)
+
+
+def _merged_levels(series: dict[str, list[Candle]]) -> dict:
+    """Liquidity on H1, M15 and M5 together, so a target can come from any of them."""
+    buy, sell = [], []
+    for tf in ("H1", "M15", "M5"):
+        if series.get(tf):
+            lv = liquidity_levels(series[tf])
+            buy += lv["buy_side"]
+            sell += lv["sell_side"]
+    return {"buy_side": sorted(set(buy)), "sell_side": sorted(set(sell))}
 
 
 PULLBACK_MIN, PULLBACK_MAX = 0.382, 0.786
@@ -60,8 +90,8 @@ def pullback_setup(m5: list[Candle], bias: str) -> dict | None:
         stop = m5[low_bar].low
         mss = detect_mss(m5)
         resumed = mss is not None and mss["direction"] == "BUY" and mss["bar"] > low_bar
-        detail = f"Retraced {retrace:.1%} of the M5 impulse {bottom.price:.5f} to {top.price:.5f}"
-        resume = f"Structure shift up at bar {mss['bar']}" if resumed else "No M5 structure shift after the low"
+        detail = f"retraced {retrace:.1%} of the M5 impulse {bottom.price:.5f} to {top.price:.5f}"
+        resume = f"M5 structure shifted up at bar {mss['bar']}" if resumed else "no M5 structure shift after the low"
     else:
         lows = [x for x in swings if x.kind == "low"]
         highs = [x for x in swings if x.kind == "high"]
@@ -80,8 +110,8 @@ def pullback_setup(m5: list[Candle], bias: str) -> dict | None:
         stop = m5[high_bar].high
         mss = detect_mss(m5)
         resumed = mss is not None and mss["direction"] == "SELL" and mss["bar"] > high_bar
-        detail = f"Retraced {retrace:.1%} of the M5 impulse {top.price:.5f} to {bottom.price:.5f}"
-        resume = f"Structure shift down at bar {mss['bar']}" if resumed else "No M5 structure shift after the high"
+        detail = f"retraced {retrace:.1%} of the M5 impulse {top.price:.5f} to {bottom.price:.5f}"
+        resume = f"M5 structure shifted down at bar {mss['bar']}" if resumed else "no M5 structure shift after the high"
     if not (PULLBACK_MIN <= retrace <= PULLBACK_MAX) or not resumed:
         return None
     return {"stop": stop, "detail": detail, "resume": resume, "impulse": impulse}
@@ -89,8 +119,8 @@ def pullback_setup(m5: list[Candle], bias: str) -> dict | None:
 
 def pick_target(direction: str, entry: float, stop: float, m15: list[Candle], levels: dict,
                 min_reward_risk: float) -> float | None:
-    """The nearest 15-minute target that still pays at least min_reward_risk: equilibrium of the
-    impulse, or opposing liquidity. Closer targets are hit more often; the reward gate keeps them worth taking."""
+    """The nearest target that still pays at least min_reward_risk: M15 equilibrium, or opposing liquidity
+    on H1, M15 or M5. Closer targets get hit more often; the reward gate keeps them worth taking."""
     pd = premium_discount(m15, detect_bos(m15))
     candidates: list[float] = []
     if pd is not None:
@@ -113,117 +143,85 @@ def pick_target(direction: str, entry: float, stop: float, m15: list[Candle], le
     return candidates[-1] if candidates else None
 
 
-SR_TOLERANCE = 0.25   # a pullback extreme within 25% of the impulse size counts as touching a level
-
-
-def continuation_setup(series: dict[str, list[Candle]], direction: str, min_reward_risk: float = 1.5) -> dict | None:
-    """Continuation with the 15-minute trend: a 5-minute pullback that touches support (BUY) or
-    resistance (SELL), then 5-minute structure resumes. Returns a full result, or None when no pullback fits."""
-    m15, m5 = series["M15"], series["M5"]
-    pb = pullback_setup(m5, direction)
-    if pb is None:
+def _find_sweep(candles: list[Candle], bias: str, tf: str, lookback: int) -> dict | None:
+    """A wick through the most recent swing that closes back through it, on the trade side."""
+    read = read_timeframe(candles)
+    expected = read["last_low"] if bias == "BUY" else read["last_high"]
+    if expected is None:
         return None
-    stop, impulse = pb["stop"], pb["impulse"]
-    wanted_kind = "low" if direction == "BUY" else "high"
-    levels = [x.price for x in swing_points(m15) + swing_points(m5) if x.kind == wanted_kind]
-    touching = [p for p in levels if abs(p - stop) <= SR_TOLERANCE * impulse]
-    label = "support" if direction == "BUY" else "resistance"
+    sweep = detect_sweep(candles, liquidity_levels(candles), lookback=lookback)
+    if not sweep or sweep["direction"] != bias or abs(sweep["level"] - expected) > TOLERANCE:
+        return None
+    bar = candles[sweep["bar"]]
+    return {"tf": tf, "level": sweep["level"], "time": bar.time,
+            "extreme": bar.low if bias == "BUY" else bar.high}
 
-    entry = m5[-1].close
-    target = pick_target(direction, entry, stop, m15, liquidity_levels(m15), min_reward_risk)
-    if direction == "BUY":
-        risk, reward = entry - stop, (target - entry) if target is not None else 0.0
-    else:
-        risk, reward = stop - entry, (entry - target) if target is not None else 0.0
-    rr = round(reward / risk, 2) if risk > TOLERANCE and target is not None else None
 
-    conds = [
-        _cond(f"M15 trend {direction}", True, f"M15 trend points {direction}"),
-        _cond("M5 pullback into the impulse", True, pb["detail"]),
-        _cond("M5 structure resumes after the pullback", True, pb["resume"]),
-        _cond(f"Pullback touches {label}", bool(touching),
-              f"{label.title()} at {touching[0]:.5f} near the pullback {stop:.5f}" if touching
-              else f"No {label} within reach of the pullback"),
-        _cond("Target at opposing liquidity", target is not None,
-              f"Target {target:.5f}" if target is not None else "No opposing liquidity"),
-        _cond(f"Reward:risk at least {min_reward_risk}", rr is not None and rr >= min_reward_risk,
-              f"Reward:risk {rr}" if rr is not None else "Not computable"),
-    ]
-    valid = all(c["met"] for c in conds)
-    failed = next((c["name"] for c in conds if not c["met"]), None)
-    return _result(valid, "Continuation setup confirmed" if valid else f"Not met: {failed}", conds,
-                   setup="CONTINUATION", direction=direction, entry=round(entry, 5), stop=round(stop, 5),
-                   target=round(target, 5) if target else None, reward_risk=rr)
+def _confirmation(series: dict[str, list[Candle]], reads: dict, bias: str, sweep_time: int) -> str | None:
+    """The first lower timeframe (M5, then M1) that shifted structure in the trade direction after the sweep."""
+    for tf in ("M5", "M1"):
+        mss = reads[tf]["mss"]
+        if mss and mss["direction"] == bias and series[tf][mss["bar"]].time > sweep_time:
+            return tf
+    return None
+
+
+def _label(setup: str) -> str:
+    return f"Sweep on {setup[6:]}" if setup.startswith("SWEEP_") else "Pullback"
 
 
 def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
-                sweep_lookback: int = 8) -> dict:
+                sweep_lookback: int = SWEEP_LOOKBACK) -> dict:
     """Evaluate the scalp rule. `series` maps "H1", "M15", "M5", "M1" to closed candles."""
+    for tf in TF_ORDER:
+        if not series.get(tf):
+            return _result(False, f"No {tf} candles", [])
+    reads = {tf: read_timeframe(series[tf]) for tf in TF_ORDER}
+    h1_dir, bias, m5_dir, m1_dir = [TREND_TO_DIRECTION.get(reads[t]["trend"]) for t in ("H1", "M15", "M5", "M1")]
+
     conds: list[dict] = []
-    for tf in ("H1", "M15"):
-        if not series.get(tf):
-            return _result(False, f"No {tf} candles", conds)
-    for tf in ("M5", "M1"):
-        if not series.get(tf):
-            return _result(False, f"No {tf} candles", conds)
-
-    reads = {tf: read_timeframe(series[tf]) for tf in ("H1", "M15", "M5", "M1")}
-    bias = TREND_TO_DIRECTION.get(reads["H1"]["trend"])
-    m15_dir = TREND_TO_DIRECTION.get(reads["M15"]["trend"])
-
-    aligned = bias is not None and m15_dir == bias
-    conds.append(_cond("H1 and M15 aligned", aligned,
+    if bias is None:
+        return _result(False, "M15 is ranging, so there is no direction yet", conds)
+    h1_ok = h1_dir in (None, bias)
+    conds.append(_cond("Higher timeframe not against M15", h1_ok,
                        f"H1 {reads['H1']['trend']}, M15 {reads['M15']['trend']}"))
-    if not aligned:
-        # Continuation: the 15-minute trend alone sets the direction, and the 5-minute pullback
-        # must land on a support or resistance level.
-        if m15_dir is not None:
-            cont = continuation_setup(series, m15_dir, min_reward_risk)
-            if cont is not None and cont["valid"]:
-                return cont
-        return _result(False, "H1 and M15 do not agree on direction", conds)
+    if not h1_ok:
+        return _result(False, "H1 trend opposes the M15 direction", conds)
 
-    m15 = series["M15"]
-    sweep = detect_sweep(m15, liquidity_levels(m15), lookback=sweep_lookback)
-    if bias == "BUY":
-        expected_level = reads["M15"]["last_low"]
-        stop_source = m15[sweep["bar"]].low if sweep else None
-    else:
-        expected_level = reads["M15"]["last_high"]
-        stop_source = m15[sweep["bar"]].high if sweep else None
-
-    trap = (sweep is not None and sweep["direction"] == bias and expected_level is not None
-            and abs(sweep["level"] - expected_level) <= TOLERANCE)
-    if not trap:
-        # No sweep: look for a 5-minute pullback continuation or retracement instead.
-        pb = pullback_setup(series["M5"], bias)
-        if pb is None:
-            conds.append(_cond("M15 liquidity trap at most recent swing", False,
-                               f"Swept {sweep['level']:.5f}" if sweep else "No recent sweep"))
-            return _result(False, "No liquidity trap on the most recent swing", conds)
-        conds.append(_cond("M5 pullback into the impulse", True, pb["detail"]))
-        conds.append(_cond("M5 structure resumes after the pullback", True, pb["resume"]))
-        entry = series["M5"][-1].close
-        stop = pb["stop"]
-        setup = "PULLBACK"
-    else:
-        conds.append(_cond("M15 liquidity trap at most recent swing", True, f"Swept {sweep['level']:.5f}"))
-        sweep_time = m15[sweep["bar"]].time
-        confirm_tf = None
-        for tf in ("M5", "M1"):
-            mss = reads[tf]["mss"]
-            if mss and mss["direction"] == bias and series[tf][mss["bar"]].time > sweep_time:
-                confirm_tf = tf
-                break
-        conds.append(_cond("M5 or M1 structure shift after the sweep", confirm_tf is not None,
-                           f"Confirmed on {confirm_tf}" if confirm_tf else "No shift after the sweep"))
-        if confirm_tf is None:
+    m15, m5, m1 = series["M15"], series["M5"], series["M1"]
+    sweep = _find_sweep(m15, bias, "M15", sweep_lookback) or _find_sweep(m5, bias, "M5", sweep_lookback)
+    entry = stop = setup = None
+    shift_word = "up" if bias == "BUY" else "down"
+    if sweep is not None:
+        confirm_tf = _confirmation(series, reads, bias, sweep["time"])
+        if confirm_tf is not None:
+            entry = series[confirm_tf][-1].close
+            stop = sweep["extreme"]
+            setup = f"SWEEP_{sweep['tf']}"
+            conds.append(_cond("Entry trigger", True,
+                               f"Liquidity trap: swept {sweep['level']:.5f} on {sweep['tf']}, "
+                               f"{confirm_tf} structure shifted {shift_word}"))
+    if setup is None:
+        pb = pullback_setup(m5, bias)
+        if pb is not None:
+            entry = m5[-1].close
+            stop = pb["stop"]
+            setup = "PULLBACK"
+            conds.append(_cond("Entry trigger", True, f"5-minute pullback: {pb['detail']}; {pb['resume']}"))
+        elif sweep is not None:
+            conds.append(_cond("Entry trigger", False,
+                               f"Swept {sweep['level']:.5f} on {sweep['tf']}; waiting for M5 or M1 to shift {shift_word}"))
             return _result(False, "No structure shift after the sweep", conds)
-        entry = series[confirm_tf][-1].close
-        stop = stop_source
-        setup = "SWEEP"
+        else:
+            conds.append(_cond("Entry trigger", False, "No liquidity sweep or 5-minute pullback yet"))
+            return _result(False, "No liquidity trap or 5-minute pullback yet", conds)
 
-    # Premium/discount: the strategy's equilibrium of the M15 impulse leg. Buys belong in discount, sells in premium.
+    # The stop goes a small buffer beyond the extreme, so ordinary noise does not take it out.
+    m5_range = _avg_range(m5)
+    buffer = STOP_BUFFER_RANGE * m5_range
+    stop = stop - buffer if bias == "BUY" else stop + buffer
+
+    # Premium/discount: the M15 break leg's equilibrium. Buys belong in discount, sells in premium.
     pd = premium_discount(m15, detect_bos(m15))
     wanted = "DISCOUNT" if bias == "BUY" else "PREMIUM"
     in_zone = pd is not None and ((entry < pd["equilibrium"]) if bias == "BUY" else (entry > pd["equilibrium"]))
@@ -236,25 +234,36 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
     conds.append(_cond("Premium/discount zone", in_zone, pd_detail))
     if not in_zone:
         return _result(False, f"Price is not in {wanted} for a {bias}", conds)
-    levels = liquidity_levels(m15)
-    target = pick_target(bias, entry, stop, m15, levels, min_reward_risk)
-    if bias == "BUY":
-        risk = entry - stop if stop is not None else 0.0
-        reward = (target - entry) if target is not None else 0.0
-    else:
-        risk = stop - entry if stop is not None else 0.0
-        reward = (entry - target) if target is not None else 0.0
 
-    conds.append(_cond("Target at opposing liquidity", target is not None,
-                       f"Target {target:.5f}" if target is not None else "No opposing liquidity"))
+    target = pick_target(bias, entry, stop, m15, _merged_levels(series), min_reward_risk)
+    risk = (entry - stop) if bias == "BUY" else (stop - entry)
+    reward = 0.0 if target is None else ((target - entry) if bias == "BUY" else (entry - target))
     rr = round(reward / risk, 2) if risk > TOLERANCE and target is not None else None
+    conds.append(_cond("Target at opposing liquidity", target is not None,
+                       f"Target {target:.5f}" if target is not None else "No opposing liquidity on H1, M15 or M5"))
     conds.append(_cond(f"Reward:risk at least {min_reward_risk}", rr is not None and rr >= min_reward_risk,
                        f"Reward:risk {rr}" if rr is not None else "Not computable"))
+
+    # Soft confluences: shown and counted, never blocking.
+    band = TOUCH_RANGES * m5_range if m5_range > TOLERANCE else TOLERANCE
+    wanted_kind = "low" if bias == "BUY" else "high"
+    swing_prices = [x.price for x in swing_points(m15) + swing_points(m5) if x.kind == wanted_kind]
+    confluences = [
+        {"name": "H1 agrees", "met": h1_dir == bias},
+        {"name": "M5 agrees", "met": m5_dir == bias},
+        {"name": "M1 agrees", "met": m1_dir == bias},
+        {"name": "Stop sits on a swing level", "met": any(abs(p - stop) <= band for p in swing_prices)},
+        {"name": f"Reward:risk {SCORE_RR:g} or better", "met": rr is not None and rr >= SCORE_RR},
+    ]
+    score = sum(1 for c in confluences if c["met"])
+
     valid = all(c["met"] for c in conds)
     failed = next((c["name"] for c in conds if not c["met"]), None)
-    return _result(valid, f"{setup.title()} setup confirmed" if valid else f"Not met: {failed}", conds,
-                   setup=setup, direction=bias, entry=round(entry, 5), stop=round(stop, 5) if stop else None,
-                   target=round(target, 5) if target else None, reward_risk=rr)
+    reason = f"{_label(setup)} setup confirmed" if valid else f"Not met: {failed}"
+    return _result(valid, reason, conds,
+                   setup=setup, direction=bias, entry=round(entry, 5), stop=round(stop, 5),
+                   target=round(target, 5) if target is not None else None, reward_risk=rr,
+                   score=score, confluences=confluences)
 
 
 def market_context(series: dict[str, list[Candle]]) -> dict:
@@ -326,7 +335,7 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
     """
     if not scanner_on:
         return {"stage": "IDLE", "label": STAGE_LABELS["IDLE"],
-                "lines": ["Scanner is off. Press Run analysis to start watching XAUUSD."]}
+                "lines": ["Scanner is off. Press Run analysis to start watching the pair you selected."]}
     if not connected:
         return {"stage": "NO_DATA", "label": STAGE_LABELS["NO_DATA"],
                 "lines": ["MT5 is disconnected, so there is no market data to read yet."]}
@@ -337,36 +346,32 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
     ctx = result.get("context", {})
     conds = {c["name"]: c for c in result.get("conditions", [])}
     lines: list[str] = []
-    h1, m15 = ctx.get("h1_trend"), ctx.get("m15_trend")
-    m5 = ctx.get("m5_trend")
-    lines.append(f"5-minute structure: {m5 or 'n/a'}. Pullbacks of 38% to 79% into it are the continuation entries.")
-    lines.append(f"Reading H1 ({h1 or 'n/a'}) and M15 ({m15 or 'n/a'}) structure. "
-                 f"Price {_fmt(ctx.get('price'))}.")
+    h1, m15, m5 = ctx.get("h1_trend"), ctx.get("m15_trend"), ctx.get("m5_trend")
+    lines.append(f"5-minute structure: {m5 or 'n/a'}. Pullbacks of 38% to 79% into it are continuation entries.")
+    lines.append(f"Reading H1 ({h1 or 'n/a'}) and M15 ({m15 or 'n/a'}) structure. Price {_fmt(ctx.get('price'))}.")
 
-    aligned = conds.get("H1 and M15 aligned")
-    if not aligned or not aligned["met"]:
-        lines.append("Higher timeframes disagree. A scalp needs H1 and M15 pointing the same way, so I am waiting.")
+    higher = conds.get("Higher timeframe not against M15")
+    if higher and not higher["met"]:
+        lines.append("H1 is trending against M15. I only trade with the higher timeframe, so I am waiting.")
         return {"stage": "OBSERVE", "label": STAGE_LABELS["OBSERVE"], "lines": lines}
 
-    bias = result.get("direction") or ("BUY" if h1 == "UP" else "SELL")
+    bias = result.get("direction")
+    if bias is None:
+        lines.append("M15 is ranging, so there is no direction yet. Waiting for M15 to start trending.")
+        return {"stage": "OBSERVE", "label": STAGE_LABELS["OBSERVE"], "lines": lines}
+
     level = ctx.get("m15_last_low") if bias == "BUY" else ctx.get("m15_last_high")
     side_word = "low" if bias == "BUY" else "high"
-    lines.append(f"H1 and M15 both lean {bias}. Watching the most recent M15 swing {side_word} at {_fmt(level)} "
-                 f"for a liquidity trap.")
+    lines.append(f"M15 leans {bias}. Watching the most recent M15 swing {side_word} at {_fmt(level)} for a "
+                 f"liquidity trap, and the 5-minute for a pullback into the impulse.")
 
-    trap = conds.get("M15 liquidity trap at most recent swing")
-    if not trap or not trap["met"]:
-        lines.append(f"No sweep yet. A {bias} setup needs price to wick through {_fmt(level)} and close back "
-                     f"{'above' if bias == 'BUY' else 'below'} it.")
+    trigger = conds.get("Entry trigger")
+    if not trigger or not trigger["met"]:
+        detail = trigger["detail"] if trigger else "no trigger yet"
+        lines.append(f"No trigger yet: {detail}.")
         return {"stage": "VALIDATE", "label": STAGE_LABELS["VALIDATE"], "lines": lines}
+    lines.append(f"Trigger found: {trigger['detail']}.")
 
-    lines.append(f"Liquidity trap confirmed: {trap['detail'].lower()}. Waiting for M5 or M1 to shift structure "
-                 f"{'up' if bias == 'BUY' else 'down'} after the sweep.")
-    confirm = conds.get("M5 or M1 structure shift after the sweep")
-    if not confirm or not confirm["met"]:
-        return {"stage": "VALIDATE", "label": STAGE_LABELS["VALIDATE"], "lines": lines}
-
-    lines.append("Confirmation found on the lower timeframe.")
     zone = conds.get("Premium/discount zone")
     if zone and not zone["met"]:
         wanted = "discount" if bias == "BUY" else "premium"
@@ -377,8 +382,10 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
         lines.append(f"Not ready: {result.get('reason', '')}.")
         return {"stage": "VERIFY", "label": STAGE_LABELS["VERIFY"], "lines": lines}
 
+    confirmed = ", ".join(c["name"] for c in result.get("confluences", []) if c["met"]) or "none"
     lines.append(f"Ready: {result['direction']} entry {_fmt(result['entry'])}, stop {_fmt(result['stop'])}, "
                  f"target {_fmt(result['target'])}, reward-to-risk {result['reward_risk']}. "
+                 f"Confluence {result.get('score', 0)}/5 ({confirmed}). "
                  + ("Demo trade placed automatically." if mode == "PAPER"
                     else "Live mode: waiting for your click on the ticket."))
     return {"stage": "READY", "label": STAGE_LABELS["READY"], "lines": lines}
