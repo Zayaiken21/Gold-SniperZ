@@ -11,6 +11,7 @@ input string CommandFile   = "goldsniperz_chart_default.txt"; // set to goldsnip
 input int    PollSeconds   = 2;                                // how often to read the command file
 input int    TextWidthChars = 58;                              // wrap width of the on-chart explanation
 input bool   ShowLivePrice  = true;                            // live bid/ask line, updated every second
+input bool   CenterText     = true;                            // centre the explanation on the chart each refresh (false: keep where you dragged it)
 
 string g_last_status_id = "";
 string g_last_status_action = "";
@@ -88,10 +89,10 @@ void UpdateLivePrice()
    if(ObjectFind(0, obj) < 0)
    {
       ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
-      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
-      ObjectSetInteger(0, obj, OBJPROP_ANCHOR, ANCHOR_RIGHT_UPPER);   // grow leftwards from the right edge
-      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, 12);
-      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, 24);
+      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);    // top-left: always inside the chart
+      ObjectSetInteger(0, obj, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+      ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, 10);
+      ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, 22);
       ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 10);
       ObjectSetInteger(0, obj, OBJPROP_COLOR, clrAqua);
       ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);
@@ -304,20 +305,24 @@ int DrawExplanation(string text)
 
    int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
    int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+   int longest = 0;
+   for(int r = 0; r < rows; r++)
+      longest = MathMax(longest, StringLen(lines[r]));
+   int box_w = longest * 7 + 16;          // Consolas 10 is about 7 pixels a character
+   int box_h = rows * 16 + 8;
    int x, y;
    string first = PREFIX + "text_0";
-   if(ObjectFind(0, first) >= 0)
+   if(CenterText || ObjectFind(0, first) < 0)
+   {
+      x = (w - box_w) / 2;
+      y = (h - box_h) / 2;
+   }
+   else
    {
       x = (int)ObjectGetInteger(0, first, OBJPROP_XDISTANCE);
       y = (int)ObjectGetInteger(0, first, OBJPROP_YDISTANCE);
    }
-   else
-   {
-      x = w / 2 - 220;
-      y = h / 2 - 60;
-   }
-   int box_w = 460, box_h = rows * 16 + 8;
-   x = MathMax(8, MathMin(x, w - box_w));
+   x = MathMax(8, MathMin(x, w - box_w));   // never off the chart
    y = MathMax(8, MathMin(y, h - box_h));
 
    for(int r = 0; r < rows; r++)

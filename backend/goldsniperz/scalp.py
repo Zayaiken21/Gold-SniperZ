@@ -143,6 +143,31 @@ def pick_target(direction: str, entry: float, stop: float, m15: list[Candle], le
     return candidates[-1] if candidates else None
 
 
+LEVEL_RECENT_BARS = 6   # an M5 bar this recent must have reached the level
+
+
+def _level_reaction(series: dict[str, list[Candle]], reads: dict, bias: str) -> dict | None:
+    """Price reacted at support (BUY) or resistance (SELL): a recent M5 bar reached a swing level on M15 or M5,
+    and then M5 or M1 shifted structure in the trade direction after that bar. This trades the level itself,
+    so it does not need price in premium or discount."""
+    m5 = series["M5"]
+    band = TOUCH_RANGES * _avg_range(m5)
+    if band <= TOLERANCE:
+        return None
+    kind = "low" if bias == "BUY" else "high"
+    levels = sorted({x.price for tf in ("M15", "M5") for x in swing_points(series[tf]) if x.kind == kind})
+    for i in range(len(m5) - 1, max(0, len(m5) - LEVEL_RECENT_BARS) - 1, -1):
+        bar = m5[i]
+        extreme = bar.low if bias == "BUY" else bar.high
+        for level in levels:
+            if abs(extreme - level) > band:
+                continue
+            confirm_tf = _confirmation(series, reads, bias, bar.time)
+            if confirm_tf is not None:
+                return {"level": level, "extreme": extreme, "confirm_tf": confirm_tf}
+    return None
+
+
 def _find_sweep(candles: list[Candle], bias: str, tf: str, lookback: int) -> dict | None:
     """A wick through the most recent swing that closes back through it, on the trade side."""
     read = read_timeframe(candles)
@@ -167,7 +192,11 @@ def _confirmation(series: dict[str, list[Candle]], reads: dict, bias: str, sweep
 
 
 def _label(setup: str) -> str:
-    return f"Sweep on {setup[6:]}" if setup.startswith("SWEEP_") else "Pullback"
+    if setup.startswith("SWEEP_"):
+        return f"Sweep on {setup[6:]}"
+    if setup.startswith("LEVEL_"):
+        return f"Level reaction on {setup[6:]}"
+    return "Pullback"
 
 
 def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
@@ -208,13 +237,24 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
             stop = pb["stop"]
             setup = "PULLBACK"
             conds.append(_cond("Entry trigger", True, f"5-minute pullback: {pb['detail']}; {pb['resume']}"))
-        elif sweep is not None:
+    if setup is None:
+        lvl = _level_reaction(series, reads, bias)
+        if lvl is not None:
+            entry = series[lvl["confirm_tf"]][-1].close
+            stop = lvl["extreme"]
+            setup = f"LEVEL_{lvl['confirm_tf']}"
+            kind_word = "support" if bias == "BUY" else "resistance"
+            conds.append(_cond("Entry trigger", True,
+                               f"Price reacted at {kind_word} {lvl['level']:.5f}; "
+                               f"{lvl['confirm_tf']} structure shifted {shift_word}"))
+    if setup is None:
+        if sweep is not None:
             conds.append(_cond("Entry trigger", False,
                                f"Swept {sweep['level']:.5f} on {sweep['tf']}; waiting for M5 or M1 to shift {shift_word}"))
             return _result(False, "No structure shift after the sweep", conds)
-        else:
-            conds.append(_cond("Entry trigger", False, "No liquidity sweep or 5-minute pullback yet"))
-            return _result(False, "No liquidity trap or 5-minute pullback yet", conds)
+        conds.append(_cond("Entry trigger", False,
+                           "No sweep, 5-minute pullback or reaction at a support or resistance level yet"))
+        return _result(False, "No trigger yet: no sweep, pullback or level reaction", conds)
 
     # The stop goes a small buffer beyond the extreme, so ordinary noise does not take it out.
     m5_range = _avg_range(m5)
@@ -231,9 +271,11 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
         zone = "DISCOUNT" if entry < pd["equilibrium"] else "PREMIUM"
         pd_detail = (f"Price {entry:,.2f} in {zone} of the break leg (equilibrium {pd['equilibrium']:,.2f}); "
                      f"{bias} needs {wanted}")
-    conds.append(_cond("Premium/discount zone", in_zone, pd_detail))
-    if not in_zone:
-        return _result(False, f"Price is not in {wanted} for a {bias}", conds)
+    level_trade = setup.startswith("LEVEL_")
+    if not level_trade:
+        conds.append(_cond("Premium/discount zone", in_zone, pd_detail))
+        if not in_zone:
+            return _result(False, f"Price is not in {wanted} for a {bias}", conds)
 
     target = pick_target(bias, entry, stop, m15, _merged_levels(series), min_reward_risk)
     risk = (entry - stop) if bias == "BUY" else (stop - entry)
@@ -252,6 +294,7 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
         {"name": "H1 agrees", "met": h1_dir == bias},
         {"name": "M5 agrees", "met": m5_dir == bias},
         {"name": "M1 agrees", "met": m1_dir == bias},
+        {"name": "In premium/discount zone", "met": in_zone},
         {"name": "Stop sits on a swing level", "met": any(abs(p - stop) <= band for p in swing_prices)},
         {"name": f"Reward:risk {SCORE_RR:g} or better", "met": rr is not None and rr >= SCORE_RR},
     ]
