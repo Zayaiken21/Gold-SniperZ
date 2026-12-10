@@ -615,7 +615,11 @@ class Engine:
                                     op_id=op_id, symbol=req.symbol)
 
             if self.mode == cfg.PAPER:
-                return self._open_paper(req, ctx, sizing, entry, key, op_id)
+                if not self.adapter.is_demo():
+                    return self._reject("PAPER sends orders to your MT5 demo account, but MT5 is disconnected "
+                                        "or logged into a non-demo account. No order was sent.",
+                                        op_id=op_id, symbol=req.symbol)
+                return self._open_live(req, ctx, sizing, entry, key, op_id, deviation, mode="PAPER")
             return self._open_live(req, ctx, sizing, entry, key, op_id, deviation)
 
     def _open_paper(self, req, ctx, sizing, entry, key, op_id) -> dict:
@@ -632,10 +636,10 @@ class Engine:
         self.phase = "MONITORING"
         return response
 
-    def _open_live(self, req, ctx, sizing, entry, key, op_id, deviation) -> dict:
+    def _open_live(self, req, ctx, sizing, entry, key, op_id, deviation, mode: str = "LIVE") -> dict:
         self.phase = "EXECUTING"
         self.emit("order", f"Order submitted: {req.side} {req.symbol} {sizing.lot}", phase="EXECUTING")
-        self.audit.record("order_submitted", op_id=op_id, symbol=req.symbol, mode="LIVE",
+        self.audit.record("order_submitted", op_id=op_id, symbol=req.symbol, mode=mode,
                           payload={"side": req.side, "volume": sizing.lot, "stop": ctx.stop,
                                    "target": ctx.target, "deviation": deviation})
         try:
@@ -643,14 +647,14 @@ class Engine:
                                                     deviation, f"GoldSniperZ {op_id[:8]}")
         except Exception as exc:  # the outcome is UNKNOWN: never retry blindly
             response = {"status": "UNKNOWN_RECONCILE_REQUIRED", "reason": str(exc), "op_id": op_id}
-            self.audit.record("broker_response", op_id=op_id, symbol=req.symbol, mode="LIVE",
+            self.audit.record("broker_response", op_id=op_id, symbol=req.symbol, mode=mode,
                               result="unknown", reason=str(exc))
             self.audit.store_response("execute", key, response)
             self.emit("order", "Broker outcome unknown: reconciliation required", phase="IDLE", level="error")
             self.phase = "IDLE"
             return response
 
-        self.audit.record("broker_response", op_id=op_id, symbol=req.symbol, mode="LIVE",
+        self.audit.record("broker_response", op_id=op_id, symbol=req.symbol, mode=mode,
                           result=str(result.get("retcode")), reason=result.get("comment"), payload=result)
         if not result.get("accepted"):
             return self._reject(f"Broker refused the order: {result.get('comment')} (retcode {result.get('retcode')})",
@@ -670,11 +674,11 @@ class Engine:
         response = {"status": "OPENED_CONFIRMED", "op_id": op_id, "ticket": position["ticket"],
                     "symbol": req.symbol, "side": req.side, "volume": position["volume"],
                     "entry": position["price_open"], "stop_loss": position["sl"],
-                    "take_profit": position["tp"], "mode": "LIVE"}
+                    "take_profit": position["tp"], "mode": mode}
         self.audit.record("position_opened", op_id=op_id, symbol=req.symbol, ticket=position["ticket"],
-                          mode="LIVE", result="confirmed", payload=response)
+                          mode=mode, result="confirmed", payload=response)
         self.audit.store_response("execute", key, response)
-        self.emit("trade", f"LIVE {req.side} {req.symbol} confirmed by broker (ticket {position['ticket']})",
+        self.emit("trade", f"{mode} {req.side} {req.symbol} confirmed by broker (ticket {position['ticket']})",
                   phase="TRADE_OPENED", data=response)
         self.phase = "MONITORING"
         return response
@@ -688,12 +692,11 @@ class Engine:
             op_id = AuditLog.new_op_id()
             paper = self.audit.paper_get(ticket)
             paper_open = paper is not None and paper["closed_at"] is None
-            if self.mode == cfg.PAPER:
-                # Paper mode must never touch the broker: it closes paper trades only.
-                if paper_open:
-                    return self._close_paper(paper, key, op_id)
-                return self._reject("PAPER mode can only close paper trades; no broker order was sent.",
-                                    op_id=op_id)
+            if self.mode == cfg.PAPER and paper_open:
+                return self._close_paper(paper, key, op_id)
+            if self.mode == cfg.PAPER and not self.adapter.is_demo():
+                return self._reject("PAPER closes demo-account positions only, and MT5 is not logged into a "
+                                    "demo account. No order was sent.", op_id=op_id)
             if paper_open:
                 return self._reject("This ticket is a paper trade; switch to PAPER mode to close it.", op_id=op_id)
             if not self.adapter.connected:
@@ -801,7 +804,7 @@ class Engine:
                     "target": target, "reason": result.get("reason", "paper trade opened"), "execution": result}
 
     def close_paper_trades(self) -> dict:
-        """PAPER only. Closes every open paper trade at the current price. No broker order is sent."""
+        """PAPER only. Closes every open paper trade and every open demo position placed by GoldSniperZ."""
         with self._lock:
             if self.mode != cfg.PAPER:
                 return {"ok": False, "reason": "Only PAPER trades are closed here. Switch to PAPER first."}
@@ -812,6 +815,15 @@ class Engine:
                     closed += 1
                 else:
                     failed.append({"ticket": row["ticket"], "reason": res.get("reason", "not closed")})
+            if self.adapter.is_demo():
+                for pos in self.adapter.positions():
+                    if pos["magic"] != self.adapter.magic:
+                        continue
+                    res = self.close(pos["ticket"], None, AuditLog.new_op_id())
+                    if res.get("status") != "REJECTED" and res.get("ok", True) is not False:
+                        closed += 1
+                    else:
+                        failed.append({"ticket": pos["ticket"], "reason": res.get("reason", "not closed")})
             return {"ok": not failed, "closed": closed, "failed": failed}
 
     def _close_paper(self, paper: dict, key: str, op_id: str) -> dict:

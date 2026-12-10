@@ -40,6 +40,7 @@ class FakeAdapter:
         self.deals: list[dict] = []
         self.candle_map: dict[str, list[Candle]] = {}
         self.send_calls: list[dict] = []
+        self.demo: bool = True
         self.close_calls: list[dict] = []
         self.next_ticket = 900_000
         self.send_result: dict | None = None
@@ -78,6 +79,11 @@ class FakeAdapter:
 
     def positions(self):
         return list(self.open_positions) if self.connected else []
+
+    magic = 369369
+
+    def is_demo(self):
+        return self.connected and self.demo
 
     def position_by_ticket(self, ticket):
         for p in self.open_positions:

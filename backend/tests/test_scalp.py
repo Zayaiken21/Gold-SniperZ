@@ -169,7 +169,7 @@ def test_valid_scalp_setup_opens_a_paper_trade_through_the_checks(tmp_path):
     ready["scalp"]["target"], ready["scalp"]["reward_risk"] = 136.0, 1.63  # meets the 1.5 minimum
     engine.scalp = lambda symbol: ready
     engine.scanner_tick()
-    assert engine.audit.paper_open_positions(), "expected a paper position to be opened"
+    assert engine.adapter.send_calls, "expected a demo order to be sent through the checks"
 
 
 def test_narration_explains_the_wait_at_each_stage():

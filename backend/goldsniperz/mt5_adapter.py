@@ -122,6 +122,17 @@ class MT5Adapter:
     def connected(self) -> bool:
         return self.status == CONNECTED
 
+    @property
+    def magic(self) -> int:
+        return self._magic
+
+    def is_demo(self) -> bool:
+        """True only when MT5 is logged into a demo account. PAPER orders are sent only then."""
+        if not self.connected:
+            return False
+        info = self._mt5.account_info()
+        return info is not None and info.trade_mode == self._mt5.ACCOUNT_TRADE_MODE_DEMO
+
     # --------------------------------------------------------------- market data
     def account_info(self) -> dict | None:
         if not self.connected:

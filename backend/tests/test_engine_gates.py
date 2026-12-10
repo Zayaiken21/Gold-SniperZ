@@ -53,14 +53,22 @@ def test_analysis_only_never_places_orders(tmp_path):
     assert adapter.send_calls == []
 
 
-def test_paper_open_uses_real_quote_and_never_contacts_broker(tmp_path):
+def test_paper_open_sends_order_to_demo_account(tmp_path):
     engine, adapter = make_engine(tmp_path, startup="PAPER")
     inject_valid_signal(engine)
     result = engine.execute(buy_request(), "key-paper-open-1", 10)
-    assert result["status"] == "PAPER_OPEN"
+    assert result["status"] == "OPENED_CONFIRMED"
     assert result["mode"] == "PAPER"
+    assert len(adapter.send_calls) == 1
+
+
+def test_paper_open_refused_when_login_is_not_demo(tmp_path):
+    engine, adapter = make_engine(tmp_path, startup="PAPER")
+    adapter.demo = False
+    inject_valid_signal(engine)
+    result = engine.execute(buy_request(), "key-paper-nondemo-1", 10)
+    assert result["status"] == "REJECTED"
     assert adapter.send_calls == []
-    assert engine.audit.paper_open_positions()[0]["entry"] == pytest.approx(adapter.ask)
 
 
 def test_idempotency_key_replays_instead_of_duplicating(tmp_path):
@@ -70,20 +78,21 @@ def test_idempotency_key_replays_instead_of_duplicating(tmp_path):
     second = engine.execute(buy_request(), "key-replay-0001", 10)
     assert first["ticket"] == second["ticket"]
     assert second["replayed"] is True
-    assert len(engine.audit.paper_open_positions()) == 1
+    assert len(adapter.send_calls) == 1
 
 
-def test_paper_close_never_touches_broker(tmp_path):
+def test_paper_close_closes_the_demo_position(tmp_path):
     engine, adapter = make_engine(tmp_path, startup="PAPER")
     inject_valid_signal(engine)
     opened = engine.execute(buy_request(), "key-paper-close-1", 10)
     closed = engine.close(opened["ticket"], None, "key-paper-close-2", 10)
-    assert closed["status"] == "PAPER_CLOSED"
-    assert adapter.close_calls == []
+    assert closed["status"] != "REJECTED"
+    assert len(adapter.close_calls) == 1
 
 
-def test_paper_mode_cannot_close_a_broker_ticket(tmp_path):
+def test_paper_mode_cannot_close_a_ticket_on_a_non_demo_login(tmp_path):
     engine, adapter = make_engine(tmp_path, startup="PAPER")
+    adapter.demo = False
     adapter.open_positions.append({"ticket": 555, "symbol": "XAUUSD", "side": "BUY", "volume": 0.1,
                                    "price_open": 2000, "sl": 1995, "tp": 2010, "magic": 1, "time": 0})
     result = engine.close(555, None, "key-paper-broker-1", 10)
@@ -259,6 +268,6 @@ def test_end_to_end_paper_trade_from_candles(tmp_path):
     entry = adapter.ask
     target = entry + 2 * (entry - stop)
     opened = engine.execute(TradeRequest("XAUUSD", "BUY", stop, target, None), "key-e2e-open-01", 10)
-    assert opened["status"] == "PAPER_OPEN"
-    assert adapter.send_calls == []
-    assert engine.positions()["paper"][0]["ticket"] == opened["ticket"]
+    assert opened["status"] == "OPENED_CONFIRMED"
+    assert len(adapter.send_calls) == 1
+    assert engine.positions()["live"][0]["ticket"] == opened["ticket"]
