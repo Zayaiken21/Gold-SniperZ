@@ -84,7 +84,52 @@ def pullback_setup(m5: list[Candle], bias: str) -> dict | None:
         resume = f"Structure shift down at bar {mss['bar']}" if resumed else "No M5 structure shift after the high"
     if not (PULLBACK_MIN <= retrace <= PULLBACK_MAX) or not resumed:
         return None
-    return {"stop": stop, "detail": detail, "resume": resume}
+    return {"stop": stop, "detail": detail, "resume": resume, "impulse": impulse}
+
+
+SR_TOLERANCE = 0.25   # a pullback extreme within 25% of the impulse size counts as touching a level
+
+
+def continuation_setup(series: dict[str, list[Candle]], direction: str, min_reward_risk: float = 1.5) -> dict | None:
+    """Continuation with the 15-minute trend: a 5-minute pullback that touches support (BUY) or
+    resistance (SELL), then 5-minute structure resumes. Returns a full result, or None when no pullback fits."""
+    m15, m5 = series["M15"], series["M5"]
+    pb = pullback_setup(m5, direction)
+    if pb is None:
+        return None
+    stop, impulse = pb["stop"], pb["impulse"]
+    wanted_kind = "low" if direction == "BUY" else "high"
+    levels = [x.price for x in swing_points(m15) + swing_points(m5) if x.kind == wanted_kind]
+    touching = [p for p in levels if abs(p - stop) <= SR_TOLERANCE * impulse]
+    label = "support" if direction == "BUY" else "resistance"
+
+    entry = m5[-1].close
+    m15_levels = liquidity_levels(m15)
+    if direction == "BUY":
+        target = min((p for p in m15_levels["buy_side"] if p > entry), default=None)
+        risk, reward = entry - stop, (target - entry) if target is not None else 0.0
+    else:
+        target = max((p for p in m15_levels["sell_side"] if p < entry), default=None)
+        risk, reward = stop - entry, (entry - target) if target is not None else 0.0
+    rr = round(reward / risk, 2) if risk > TOLERANCE and target is not None else None
+
+    conds = [
+        _cond(f"M15 trend {direction}", True, f"M15 trend points {direction}"),
+        _cond("M5 pullback into the impulse", True, pb["detail"]),
+        _cond("M5 structure resumes after the pullback", True, pb["resume"]),
+        _cond(f"Pullback touches {label}", bool(touching),
+              f"{label.title()} at {touching[0]:.5f} near the pullback {stop:.5f}" if touching
+              else f"No {label} within reach of the pullback"),
+        _cond("Target at opposing liquidity", target is not None,
+              f"Target {target:.5f}" if target is not None else "No opposing liquidity"),
+        _cond(f"Reward:risk at least {min_reward_risk}", rr is not None and rr >= min_reward_risk,
+              f"Reward:risk {rr}" if rr is not None else "Not computable"),
+    ]
+    valid = all(c["met"] for c in conds)
+    failed = next((c["name"] for c in conds if not c["met"]), None)
+    return _result(valid, "Continuation setup confirmed" if valid else f"Not met: {failed}", conds,
+                   setup="CONTINUATION", direction=direction, entry=round(entry, 5), stop=round(stop, 5),
+                   target=round(target, 5) if target else None, reward_risk=rr)
 
 
 def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
@@ -106,6 +151,12 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
     conds.append(_cond("H1 and M15 aligned", aligned,
                        f"H1 {reads['H1']['trend']}, M15 {reads['M15']['trend']}"))
     if not aligned:
+        # Continuation: the 15-minute trend alone sets the direction, and the 5-minute pullback
+        # must land on a support or resistance level.
+        if m15_dir is not None:
+            cont = continuation_setup(series, m15_dir, min_reward_risk)
+            if cont is not None and cont["valid"]:
+                return cont
         return _result(False, "H1 and M15 do not agree on direction", conds)
 
     m15 = series["M15"]
