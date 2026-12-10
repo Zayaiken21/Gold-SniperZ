@@ -315,6 +315,14 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
         key = idem_key(idempotency_key)
         return engine.close(body.ticket, body.volume, key, body.deviation_points)
 
+    @app.post("/api/test-trade", dependencies=[Depends(write_guard)])
+    def test_trade():
+        return engine.test_trade()
+
+    @app.post("/api/test-trade/close", dependencies=[Depends(write_guard)])
+    def test_trade_close():
+        return engine.close_paper_trades()
+
     @app.post("/api/emergency-stop", dependencies=[Depends(write_guard)])
     def emergency(body: EmergencyRequest):
         return mapped(engine.emergency_stop, body.active, body.reason, body.confirmation)

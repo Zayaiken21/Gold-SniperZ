@@ -13,6 +13,7 @@ Safety rules enforced here (the frontend cannot bypass them):
 """
 from __future__ import annotations
 
+import random
 import threading
 import time
 from collections import deque
@@ -494,9 +495,9 @@ class Engine:
             session_active=session_flags(now),
             limits=self.limits,
             weekday_open=datetime.fromtimestamp(now, tz=timezone.utc).weekday() < 5,
-            signal_direction=(req.side if req.source == "scalp" else (sig.direction if sig else None)),
-            signal_valid=(True if req.source == "scalp" else (sig.valid if sig else False)),
-            signal_age=(0.0 if req.source == "scalp" else ((now - sig.generated_at) if sig else None)),
+            signal_direction=(req.side if req.source in ("scalp", "test") else (sig.direction if sig else None)),
+            signal_valid=(True if req.source in ("scalp", "test") else (sig.valid if sig else False)),
+            signal_age=(0.0 if req.source in ("scalp", "test") else ((now - sig.generated_at) if sig else None)),
             signal_max_age=self.settings.signal_max_age_seconds,
             entry=entry,
             stop=round(req.stop_loss, spec.digits) if spec else req.stop_loss,
@@ -760,6 +761,57 @@ class Engine:
         self.phase = "IDLE"
         return {"status": "REJECTED", "reason": reason,
                 "checklist": [{"name": n, "passed": ok, "detail": d} for n, ok, d in checks]}
+
+    def test_trade(self) -> dict:
+        """PAPER only. Places one random BUY or SELL through the same preview and execute path as any order,
+        so it shows whether trades can be placed at all. Stop sits 2 average M5 ranges away and target 3.5 (reward-to-risk 1.75)."""
+        with self._lock:
+            if self.mode != cfg.PAPER:
+                return {"ok": False, "reason": "Test trades run only in PAPER mode. Switch to PAPER first."}
+            if not self.adapter.connected:
+                return {"ok": False, "reason": "MT5 is disconnected, so there is no price for the test trade."}
+            symbol = self.scanner_symbol
+            quote = self.adapter.quote(symbol)
+            spec = self.adapter.symbol_spec(symbol)
+            if quote is None or spec is None:
+                return {"ok": False, "reason": f"No live quote or symbol data for {symbol}."}
+            bars = self.adapter.candles(symbol, "M5", 20) or []
+            avg_range = (sum(b.high - b.low for b in bars) / len(bars)) if bars else 0.0
+            distance = max(avg_range, 10 * spec.point, 1e-9)
+            side = random.choice(["BUY", "SELL"])
+            entry = quote.ask if side == "BUY" else quote.bid
+            sign = 1 if side == "BUY" else -1
+            stop = round(entry - sign * 2 * distance, spec.digits)
+            target = round(entry + sign * 3.5 * distance, spec.digits)
+            req = TradeRequest(symbol, side, stop, target, None, source="test")
+            summary = self.preview(req).get("summary", {})
+            if not summary.get("can_execute"):
+                reasons = [f["reason"] for f in summary.get("failed", [])]
+                self.emit("test", f"Test {side} {symbol} not placed: " + ("; ".join(reasons) or "not verified"),
+                          phase="IDLE", level="warning")
+                return {"ok": False, "side": side, "reason": "; ".join(reasons) or "not verified",
+                        "checks": summary.get("failed", [])}
+            result = self.execute(req, AuditLog.new_op_id())
+            placed = result.get("status") != "REJECTED" and result.get("ok", True) is not False
+            self.emit("test", f"Test {side} {symbol} {'placed' if placed else 'refused'} at {entry}: "
+                              f"{result.get('reason', 'paper trade opened')}", phase="IDLE",
+                      level="info" if placed else "warning")
+            return {"ok": placed, "side": side, "symbol": symbol, "entry": entry, "stop": stop,
+                    "target": target, "reason": result.get("reason", "paper trade opened"), "execution": result}
+
+    def close_paper_trades(self) -> dict:
+        """PAPER only. Closes every open paper trade at the current price. No broker order is sent."""
+        with self._lock:
+            if self.mode != cfg.PAPER:
+                return {"ok": False, "reason": "Only PAPER trades are closed here. Switch to PAPER first."}
+            closed, failed = 0, []
+            for row in self.audit.paper_open_positions():
+                res = self.close(row["ticket"], None, AuditLog.new_op_id())
+                if res.get("status") != "REJECTED" and res.get("ok", True) is not False:
+                    closed += 1
+                else:
+                    failed.append({"ticket": row["ticket"], "reason": res.get("reason", "not closed")})
+            return {"ok": not failed, "closed": closed, "failed": failed}
 
     def _close_paper(self, paper: dict, key: str, op_id: str) -> dict:
         quote = self.adapter.quote(paper["symbol"]) if self.adapter.connected else None

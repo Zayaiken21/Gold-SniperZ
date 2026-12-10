@@ -306,3 +306,11 @@ def test_pullback_needs_a_38_to_79_percent_retrace_and_a_structure_shift(monkeyp
                          Candle(t + 300, top.price - 0.04 * impulse, top.price, top.price - 0.06 * impulse,
                                 top.price - 0.04 * impulse)]
     assert scalp_mod.pullback_setup(m5_shallow, "BUY") is None
+
+
+def test_test_trade_is_paper_only(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, _ = make_engine(tmp_path, startup="ANALYSIS_ONLY")
+    res = engine.test_trade()
+    assert res["ok"] is False and "PAPER" in res["reason"]
+    assert engine.close_paper_trades()["ok"] is False

@@ -96,6 +96,7 @@ globe.setPhase("DISCONNECTED");
 // ------------------------------------------------------------------- header
 function renderHeader(s) {
   $("max-open-wrap").hidden = s.mode === "ANALYSIS_ONLY";
+  $("test-trade-wrap").hidden = s.mode !== "PAPER";   // test trades are demo only
   $("ticket-panel").hidden = s.mode !== "LIVE";
   const conn = s.connection;
   const connPill = $("conn-pill");
@@ -777,3 +778,41 @@ setInterval(refreshNarration, 4000);
 }
 
 wire();
+
+// -------------------------------------------------------------------- test trades (demo only)
+function testTradeMessage(text, level = "info") {
+  const node = $("test-trade-msg");
+  node.textContent = text;
+  node.dataset.level = level;
+}
+
+$("test-trade-btn").addEventListener("click", async () => {
+  const btn = $("test-trade-btn");
+  btn.disabled = true;
+  testTradeMessage("Placing a test trade...");
+  try {
+    const res = await api("/api/test-trade", { method: "POST", body: {} });
+    if (res.ok) testTradeMessage(`Test ${res.side} ${res.symbol} placed at ${res.entry}, stop ${res.stop}, target ${res.target}.`, "ok");
+    else testTradeMessage(`Test trade not placed: ${res.reason || "unknown reason"}`, "warn");
+  } catch (err) {
+    testTradeMessage(`Test trade failed: ${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+$("close-test-btn").addEventListener("click", async () => {
+  const btn = $("close-test-btn");
+  btn.disabled = true;
+  testTradeMessage("Closing paper trades...");
+  try {
+    const res = await api("/api/test-trade/close", { method: "POST", body: {} });
+    if (res.ok) testTradeMessage(`Closed ${res.closed} paper trade(s).`, "ok");
+    else testTradeMessage(`Some trades did not close: ${(res.failed || []).map((f) => f.reason).join("; ") || res.reason}`, "warn");
+  } catch (err) {
+    testTradeMessage(`Close failed: ${err.message}`, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
