@@ -5,7 +5,10 @@
 //  * The UI never shows an order, position or close as done unless the backend says so.
 import { NeuralGlobe } from "./globe.js";
 
-const DEFAULT_API = "https://desktop-8gvrf5u.tail1bfa51.ts.net";
+// Served by the backend itself: use this page's own address. On GitHub Pages: the backend's public address.
+const DEFAULT_API = location.hostname.endsWith("github.io")
+  ? "https://desktop-8gvrf5u.tail1bfa51.ts.net"
+  : location.origin;
 const LIVE_PHRASE = "I AUTHORIZE LIVE TRADING";
 const RESUME_PHRASE = "RESUME ENTRIES";
 const MODE_LABEL = {

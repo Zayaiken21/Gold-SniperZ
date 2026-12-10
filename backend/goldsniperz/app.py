@@ -14,6 +14,7 @@ from typing import Literal, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from . import config as cfg
@@ -381,7 +382,21 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
                                                    "time": hit.time, "source": hit.source}}
 
     mount_relay(app, relay_store, owner_auth=auth)
+    # The dashboard itself: the repo's docs folder, served read-only. Mounted last, so every API route above
+    # is matched first. Only files inside docs/ are reachable; .env and the database are never in that folder.
+    docs = Path(__file__).resolve().parents[2] / "docs"
+    if docs.is_dir():
+        app.mount("/", NoCacheStatic(directory=str(docs), html=True), name="dashboard")
     return app
+
+
+class NoCacheStatic(StaticFiles):
+    """Static files that the browser must re-check, so a pushed change shows on the next reload."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 
 def get_app() -> FastAPI:
