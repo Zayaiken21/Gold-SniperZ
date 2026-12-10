@@ -1,52 +1,93 @@
-# Running Gold SniperZ on your PC
+# Hosting the Gold SniperZ backend on your Windows PC
 
-The PC runs the backend. The backend also serves the dashboard, so one address does both.
+This runs the backend on the PC where MetaTrader 5 is logged in to **your** account, starts it
+automatically when you sign in, and publishes it at a fixed HTTPS address through Tailscale Funnel.
 
-- **Code:** the GitHub repo. Every time the backend starts, it pulls the latest code from GitHub. To change
-  anything, push to the repo, then restart the task. No file copying.
-- **On the PC, only these are not from GitHub:** `backend\.env` (your settings and token), `backend\.venv`
-  (Python packages) and `backend\goldsniperz.sqlite3` (your trade history). Git never touches them.
-- **Address:** `https://desktop-8gvrf5u.tail1bfa51.ts.net` opens the dashboard on the PC, your phone and any browser.
+You do not need Git. Download the code as a ZIP (GitHub > Code > Download ZIP) and extract it to
+`C:\GoldSniperZ`. The PC needs the code because the MT5 Python package runs on that PC.
 
-## One-time setup (move the PC copy to a git clone)
+## 1. Once: install the tools
 
-1. Install **Git for Windows** (git-scm.com). Keep the default options.
-2. Stop the task: Task Scheduler, **GoldSniperZ Host**, **End**.
-3. Back up your settings. Copy `C:\GoldSniperZ\backend\.env` and `C:\GoldSniperZ\backend\goldsniperz.sqlite3`
-   to a folder outside the project, for example your Desktop.
-4. Rename the old folder: `C:\GoldSniperZ` to `C:\GoldSniperZ-old`.
-5. In PowerShell:
-   ```
-   git clone https://github.com/Zayaiken21/Gold-SniperZ.git C:\GoldSniperZ
-   ```
-   If GitHub asks you to sign in, sign in with your GitHub account. The repo must be reachable from the PC.
-6. Put your settings back:
-   ```
-   Copy-Item C:\Users\Isaiah\Desktop\.env C:\GoldSniperZ\backend\.env
-   Copy-Item C:\Users\Isaiah\Desktop\goldsniperz.sqlite3 C:\GoldSniperZ\backend\goldsniperz.sqlite3
-   ```
-   Use the paths you backed up to, if they differ.
-7. Create the Python environment in the new folder:
-   ```
-   cd C:\GoldSniperZ\backend
-   powershell -ExecutionPolicy Bypass -File .\host\setup.ps1
-   ```
-   It does not overwrite your `.env`.
-8. Task Scheduler: **GoldSniperZ Host**, **Run**. The log `backend\host\host.log` should show `git pull` and
-   `backend: starting`.
+1. **Python 3.11** from python.org. Tick "Add Python to PATH".
+2. **Tailscale** from tailscale.com/download. Sign in with a free account.
+3. In the Tailscale admin console (login.tailscale.com > DNS):
+   turn on **MagicDNS** and **HTTPS Certificates**.
+4. **MetaTrader 5**, logged in to your account. Demo first.
+5. In Windows Settings > System > Power, set sleep to **Never** for plugged-in use.
 
-After this step, the old folder is no longer used. Delete `C:\GoldSniperZ-old` once the dashboard works.
+## 2. Once: set up the backend
 
-## Day to day
+Open PowerShell in `C:\GoldSniperZ\backend` and run:
 
-- **Change the code:** push to the GitHub repo. Then in Task Scheduler, **GoldSniperZ Host**, **End**, then **Run**.
-  The next start pulls the change.
-- **Check what ran:** `backend\host\host.log`. The `git pull` line shows the update result.
-- **If the pull fails:** the log says why. The backend still starts with the code already on the PC.
-  Usually this means the PC has a local edit to a tracked file. Tell the repo owner.
-- **Live trading:** still needs your click on each order. The PC does not place live trades on its own.
+```powershell
+powershell -ExecutionPolicy Bypass -File .\host\setup.ps1
+```
 
-## Safety
+This creates the virtual environment, installs the packages, and creates `backend\.env` with a
+new `NT369_API_TOKEN`. Open `backend\.env` and set:
 
-- The dashboard is served from the repo's `docs` folder only. `.env` and the database are not reachable from the browser.
-- Your token is the only key. Keep it in `.env` and in the browser you trust. Never put it in the repo.
+- `NT369_ALLOWED_LOGINS`: your MT5 account number.
+- `NT369_CORS_ORIGINS`: `https://zayaiken21.github.io` (already the default).
+- `NT369_ALLOW_LIVE_TRADING`: leave `false` until demo testing is done.
+
+`.env` is private and git-ignored. Keep it out of anything you share.
+
+## 3. Once: turn on automatic start
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\host\install-autostart.ps1
+```
+
+This creates a Windows scheduled task named **GoldSniperZ Host**. From then on, every time you sign
+in, it starts Funnel and the backend, restarts the backend if it stops, and runs with no window.
+
+Check it any time:
+- `Task Scheduler` > Task Scheduler Library > **GoldSniperZ Host** (status should be Running).
+- The log is `backend\host\host.log`.
+
+To stop it: Task Scheduler > right-click the task > End, then Disable.
+
+## 4. Find your public address
+
+Run this once, after the backend is running:
+
+```powershell
+tailscale funnel status
+```
+
+It shows a line like `https://<pc-name>.<tailnet>.ts.net`. That address is your permanent backend
+address. Check it in a browser at `https://<pc-name>.<tailnet>.ts.net/api/health`. You should see
+`"ok": true`.
+
+Send that address to the developer, or enter it once in the dashboard's Settings.
+
+## 5. Things to know
+
+- **Your PC must be on and signed in** for the site to work. Use Lock, not Sign out or Shut down.
+- **Keep MT5 running and logged in** on the PC. The backend trades through that terminal.
+- **Funnel is a Tailscale beta feature.** The address is tied to your PC name, so renaming the PC or
+  the tailnet changes it. Check `tailscale funnel status` after any reboot to confirm it is still on.
+- If `host\host.log` shows Funnel errors, your Tailscale version may be too old. Update it from
+  tailscale.com/download and run `start-backend.ps1` again.
+- The backend listens only on `127.0.0.1`. Only Funnel reaches it from outside. Don't open router ports.
+
+## 6. Fallback if Funnel doesn't work
+
+A named Cloudflare Tunnel on a domain you own also gives a permanent address. Install it as a service
+with the token from Cloudflare Zero Trust (Networks > Tunnels), and point a public hostname at
+`http://127.0.0.1:8000`. Use this only if Funnel is not suitable.
+
+## 7. Before live trading
+
+- Test on a demo account for several weeks. Check each order in MT5 history.
+- Compare the audit log (`/api/audit/export`) with MT5 history.
+- Keep `NT369_ALLOW_LIVE_TRADING=false` until you have decided to trade real money.
+- Back up `backend\goldsniperz.sqlite3` regularly. It holds the audit log and trade history.
+- Rotate `NT369_API_TOKEN` if it has been pasted anywhere.
+
+## Limits
+
+- This is an owner setup for your own account. It is not a multi-user login.
+- Other people trade through the Trade page with a device key, from **their own** MT5 terminal.
+  Their computer must be on with MT5 and the relay EA running. The backend never holds their
+  broker logins.

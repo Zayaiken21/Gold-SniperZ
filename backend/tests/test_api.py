@@ -93,12 +93,3 @@ def test_websocket_rejects_missing_token(client):
         ws.send_json({"token": "nope"})
         msg = ws.receive_json()
         assert msg["type"] == "error"
-
-
-def test_backend_serves_the_dashboard_and_keeps_api_routes(client):
-    page = client.get("/")
-    assert page.status_code == 200 and "<html" in page.text.lower()
-    assert page.headers["cache-control"] == "no-cache"
-    assert client.get("/api/health").json()["ok"] is True
-    assert client.get("/api/does-not-exist").status_code == 404
-    assert client.get("/../.env").status_code in (400, 404)   # nothing outside docs/ is reachable

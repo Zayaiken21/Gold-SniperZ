@@ -1,10 +1,7 @@
 // Gold SniperZ · trade page. Sends order intents to the user's own computer through the relay.
 // Nothing here stores a broker password. Only the server address (no secrets) is kept in localStorage.
 const SESSION_KEY = "gsz.session";
-// Served by the backend itself: use this page's own address. On GitHub Pages: the backend's public address.
-const DEFAULT_API = location.hostname.endsWith("github.io")
-  ? "https://desktop-8gvrf5u.tail1bfa51.ts.net"
-  : location.origin;
+const DEFAULT_API = "https://desktop-8gvrf5u.tail1bfa51.ts.net";
 
 const state = {
   api: DEFAULT_API,

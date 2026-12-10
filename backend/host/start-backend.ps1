@@ -9,22 +9,6 @@ Set-Location $backend
 $python = Join-Path $backend ".venv\Scripts\python.exe"
 if (-not (Test-Path $python)) { Log "No .venv found. Run host\setup.ps1 first."; exit 1 }
 
-# Update the code from GitHub before starting. The repo holds the code only; backend\.env, the database and
-# .venv are not in the repo, so a pull never touches them. If there is no network, the code already here runs.
-$repo = Split-Path -Parent $backend
-if (Test-Path (Join-Path $repo ".git")) {
-    if (Get-Command git -ErrorAction SilentlyContinue) {
-        $pull = & git -C $repo pull --ff-only 2>&1
-        Log "git pull: $($pull -join ' ')"
-    } else {
-        Log "git is not installed, so the code on this PC is not updated. Install Git for Windows."
-    }
-} else {
-    Log "C:\GoldSniperZ is not a git clone, so it is not updated from GitHub. See backend\HOSTING.md."
-}
-& $python -m pip install -q -r (Join-Path $backend "requirements.txt") *>> $log
-Log "requirements: checked"
-
 # Stop any backend left running from an earlier start. Ending the task stops this script but not
 # the backend it started, and that leftover would keep port 8000 and block the new one.
 Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue | ForEach-Object {
