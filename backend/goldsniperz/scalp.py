@@ -239,6 +239,9 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
             conds.append(_cond("Entry trigger", True, f"5-minute pullback: {pb['detail']}; {pb['resume']}"))
     if setup is None:
         lvl = _level_reaction(series, reads, bias)
+        # A level reaction only trades with the 5-minute trend. Against it, price is simply bouncing in a move that is ending.
+        if lvl is not None and m5_dir not in (None, bias):
+            lvl = None
         if lvl is not None:
             entry = series[lvl["confirm_tf"]][-1].close
             stop = lvl["extreme"]
@@ -403,6 +406,17 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
         lines.append("M15 is ranging, so there is no direction yet. Waiting for M15 to start trending.")
         return {"stage": "OBSERVE", "label": STAGE_LABELS["OBSERVE"], "lines": lines}
 
+    lv = result.get("levels", {})
+    price_now = ctx.get("price")
+    if price_now is not None and lv.get("swing_high") is not None and bias == "BUY" and price_now > lv["swing_high"]:
+        lines.append(f"Price is above red {_fmt(lv['swing_high'])}, so red now acts as support.")
+    if price_now is not None and lv.get("swing_low") is not None and bias == "SELL" and price_now < lv["swing_low"]:
+        lines.append(f"Price is below green {_fmt(lv['swing_low'])}, so green now acts as resistance.")
+    lines.append(f"Lines: red resistance {_fmt(lv.get('swing_high'))}, yellow equilibrium {_fmt(lv.get('equilibrium'))}, "
+                 f"green support {_fmt(lv.get('swing_low'))}. "
+                 + ("With the trend up I buy from green support or discount under yellow, aiming at red."
+                    if bias == "BUY" else
+                    "With the trend down I sell from red resistance or premium above yellow, aiming at green."))
     level = ctx.get("m15_last_low") if bias == "BUY" else ctx.get("m15_last_high")
     side_word = "low" if bias == "BUY" else "high"
     lines.append(f"M15 leans {bias}. Watching the most recent M15 swing {side_word} at {_fmt(level)} for a "
@@ -420,7 +434,10 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
         wanted = "discount" if bias == "BUY" else "premium"
         lines.append(f"Waiting on the zone: {zone['detail']}. A {bias} wants price in {wanted}, so I wait for it.")
         return {"stage": "VALIDATE", "label": STAGE_LABELS["VALIDATE"], "lines": lines}
-    lines.append("Price is in the right zone. Checking the target and reward-to-risk.")
+    if str(trigger["detail"]).startswith("Price reacted at"):
+        lines.append("Level trade: the reaction at the line is the entry, so premium and discount do not gate it.")
+    else:
+        lines.append("Price is in the right zone. Checking the target and reward-to-risk.")
     if not result.get("valid"):
         lines.append(f"Not ready: {result.get('reason', '')}.")
         return {"stage": "VERIFY", "label": STAGE_LABELS["VERIFY"], "lines": lines}
