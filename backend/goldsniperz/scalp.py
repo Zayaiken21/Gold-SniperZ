@@ -360,9 +360,7 @@ def chart_levels(series: dict[str, list[Candle]], result: dict) -> dict:
         pd = zone_leg(m15)
         if pd is not None:
             levels["equilibrium"] = pd["equilibrium"]
-    for name in ("entry", "stop", "target"):
-        if result.get(name) is not None:
-            levels[name] = result[name]
+    # Only the three chart lines: red (swing high), yellow (equilibrium), green (swing low). No entry, stop or target lines.
     return levels
 
 

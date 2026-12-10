@@ -328,6 +328,9 @@ void DrawSetup(string symbol, string &keys[], string &vals[], int count)
       if(StringFind(keys[i], "level_") != 0)
          continue;
       string name = StringSubstr(keys[i], 6);
+      // Exactly three lines on the chart: red swing high, yellow equilibrium, green swing low. Nothing else.
+      if(name != "swing_high" && name != "equilibrium" && name != "swing_low")
+         continue;
       double price = StringToDouble(vals[i]);
       ENUM_LINE_STYLE style = STYLE_SOLID;
       if(name == "stop" || name == "target")
