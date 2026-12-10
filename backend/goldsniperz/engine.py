@@ -368,7 +368,9 @@ class Engine:
             result = scalp_setup(series)
             self.last_scalp = result
             if self.chart_markup:
-                story = " ".join(narrate(result, True, self.mode, True)["lines"])
+                # The time stamp shows when the words were last made, so stale text is easy to spot.
+                story = f"Updated {time.strftime('%H:%M:%S')} (PC time). " + \
+                        " ".join(narrate(result, True, self.mode, True)["lines"])
                 self._chart_write(lambda: self.chart.markup(symbol, result.get("levels", {}), True, text=story))
             if not quiet:
                 self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",

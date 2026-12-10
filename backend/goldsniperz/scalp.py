@@ -121,7 +121,7 @@ def pick_target(direction: str, entry: float, stop: float, m15: list[Candle], le
                 min_reward_risk: float) -> float | None:
     """The nearest target that still pays at least min_reward_risk: M15 equilibrium, or opposing liquidity
     on H1, M15 or M5. Closer targets get hit more often; the reward gate keeps them worth taking."""
-    pd = premium_discount(m15, detect_bos(m15))
+    pd = zone_leg(m15)
     candidates: list[float] = []
     if pd is not None:
         eq = pd["equilibrium"]
@@ -166,6 +166,15 @@ def _level_reaction(series: dict[str, list[Candle]], reads: dict, bias: str) -> 
             if confirm_tf is not None:
                 return {"level": level, "extreme": extreme, "confirm_tf": confirm_tf}
     return None
+
+
+def zone_leg(m15: list[Candle]) -> dict | None:
+    """The M15 leg that sets premium and discount: the latest confirmed swing high (red) and swing low (green).
+    Yellow is the midpoint of these same two lines, so it always sits between red and green."""
+    high, low = m15_swing_extremes(m15)
+    if high is None or low is None or high - low <= TOLERANCE:
+        return None
+    return {"equilibrium": (high + low) / 2.0, "high": high, "low": low}
 
 
 def _find_sweep(candles: list[Candle], bias: str, tf: str, lookback: int) -> dict | None:
@@ -265,7 +274,7 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
     stop = stop - buffer if bias == "BUY" else stop + buffer
 
     # Premium/discount: the M15 break leg's equilibrium. Buys belong in discount, sells in premium.
-    pd = premium_discount(m15, detect_bos(m15))
+    pd = zone_leg(m15)
     wanted = "DISCOUNT" if bias == "BUY" else "PREMIUM"
     in_zone = pd is not None and ((entry < pd["equilibrium"]) if bias == "BUY" else (entry > pd["equilibrium"]))
     if pd is None:
@@ -348,7 +357,7 @@ def chart_levels(series: dict[str, list[Candle]], result: dict) -> dict:
             levels["swing_high"] = high
         if low is not None:
             levels["swing_low"] = low
-        pd = premium_discount(m15, detect_bos(m15))
+        pd = zone_leg(m15)
         if pd is not None:
             levels["equilibrium"] = pd["equilibrium"]
     for name in ("entry", "stop", "target"):
@@ -417,6 +426,13 @@ def narrate(result: dict | None, scanner_on: bool, mode: str, connected: bool = 
                  + ("With the trend up I buy from green support or discount under yellow, aiming at red."
                     if bias == "BUY" else
                     "With the trend down I sell from red resistance or premium above yellow, aiming at green."))
+    if price_now is not None and lv:
+        parts = []
+        for name, key in (("red", "swing_high"), ("yellow", "equilibrium"), ("green", "swing_low")):
+            if lv.get(key) is not None:
+                gap = lv[key] - price_now
+                parts.append(f"{name} {_fmt(lv[key])} is {abs(gap):,.2f} {'above' if gap > 0 else 'below'} price")
+        lines.append("From price: " + "; ".join(parts) + ".")
     level = ctx.get("m15_last_low") if bias == "BUY" else ctx.get("m15_last_high")
     side_word = "low" if bias == "BUY" else "high"
     lines.append(f"M15 leans {bias}. Watching the most recent M15 swing {side_word} at {_fmt(level)} for a "
