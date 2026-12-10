@@ -89,6 +89,7 @@ void UpdateLivePrice()
    {
       ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
       ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_RIGHT_UPPER);
+      ObjectSetInteger(0, obj, OBJPROP_ANCHOR, ANCHOR_RIGHT_UPPER);   // grow leftwards from the right edge
       ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, 12);
       ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, 24);
       ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 10);
@@ -272,25 +273,24 @@ void DrawSetup(string symbol, string &keys[], string &vals[], int count)
 }
 
 //+------------------------------------------------------------------+
-// Wrap the text into lines and draw them as selectable labels near the chart centre.
+// Wrap the text into lines and draw them as selectable labels. The box keeps the position the user dragged
+// the first line to; if that position is off the chart (or the chart was small when it was drawn), it is moved back on.
 int DrawExplanation(string text)
 {
    if(text == "")
       return(0);
-   int x = (int)(ChartGetInteger(0, CHART_WIDTH_IN_PIXELS) / 2) - 220;
-   int y = (int)(ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS) / 2) - 60;
-
    string words[];
    int n = StringSplit(text, ' ', words);
+   string lines[];
+   int rows = 0;
    string line = "";
-   int row = 0;
    for(int i = 0; i < n; i++)
    {
       string candidate = (line == "") ? words[i] : line + " " + words[i];
       if(StringLen(candidate) > TextWidthChars && line != "")
       {
-         MakeLabel(row, line, x, y);
-         row++;
+         ArrayResize(lines, rows + 1);
+         lines[rows++] = line;
          line = words[i];
       }
       else
@@ -298,31 +298,49 @@ int DrawExplanation(string text)
    }
    if(line != "")
    {
-      MakeLabel(row, line, x, y);
-      row++;
+      ArrayResize(lines, rows + 1);
+      lines[rows++] = line;
    }
-   return(row);
+
+   int w = (int)ChartGetInteger(0, CHART_WIDTH_IN_PIXELS);
+   int h = (int)ChartGetInteger(0, CHART_HEIGHT_IN_PIXELS);
+   int x, y;
+   string first = PREFIX + "text_0";
+   if(ObjectFind(0, first) >= 0)
+   {
+      x = (int)ObjectGetInteger(0, first, OBJPROP_XDISTANCE);
+      y = (int)ObjectGetInteger(0, first, OBJPROP_YDISTANCE);
+   }
+   else
+   {
+      x = w / 2 - 220;
+      y = h / 2 - 60;
+   }
+   int box_w = 460, box_h = rows * 16 + 8;
+   x = MathMax(8, MathMin(x, w - box_w));
+   y = MathMax(8, MathMin(y, h - box_h));
+
+   for(int r = 0; r < rows; r++)
+      MakeLabel(r, lines[r], x, y);
+   return(rows);
 }
 
 void MakeLabel(int row, string text, int x, int y)
 {
    string obj = PREFIX + "text_" + IntegerToString(row);
-   if(ObjectFind(0, obj) >= 0)
+   if(ObjectFind(0, obj) < 0)
    {
-      // Already on the chart: update the words only, so a box the user dragged stays put.
-      ObjectSetString(0, obj, OBJPROP_TEXT, text);
-      return;
+      ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, obj, OBJPROP_ANCHOR, ANCHOR_LEFT_UPPER);
+      ObjectSetInteger(0, obj, OBJPROP_COLOR, clrWhite);
+      ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 10);
+      ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);   // drag the first line with the mouse
+      ObjectSetInteger(0, obj, OBJPROP_SELECTED, false);
+      ObjectSetInteger(0, obj, OBJPROP_BACK, false);
+      ObjectSetString(0, obj, OBJPROP_FONT, "Consolas");
    }
-   ObjectCreate(0, obj, OBJ_LABEL, 0, 0, 0);
-   ObjectSetInteger(0, obj, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+   ObjectSetString(0, obj, OBJPROP_TEXT, text);
    ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
    ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y + row * 16);
-   ObjectSetInteger(0, obj, OBJPROP_COLOR, clrWhite);
-   ObjectSetInteger(0, obj, OBJPROP_FONTSIZE, 10);
-   ObjectSetInteger(0, obj, OBJPROP_SELECTABLE, true);   // drag it with the mouse
-   ObjectSetInteger(0, obj, OBJPROP_SELECTED, false);
-   ObjectSetInteger(0, obj, OBJPROP_BACK, false);
-   ObjectSetString(0, obj, OBJPROP_TEXT, text);
-   ObjectSetString(0, obj, OBJPROP_FONT, "Consolas");
 }
-//+------------------------------------------------------------------+
