@@ -126,6 +126,7 @@ class Engine:
         self.chart = ChartBridge()
         self.chart_markup = False  # markup is off until you turn it on
         self.chart_last = 0.0
+        self.last_block = None   # why the last setup was not taken, for the analysis panel
         self.scanner_interval = 30
         self.scanner_last = 0
         self.last_setup_key = None
@@ -305,14 +306,25 @@ class Engine:
         self.last_setup_key = key
         self.emit("scanner", f"Setup ready: {s['direction']} {self.scanner_symbol} entry {s['entry']} "
                              f"stop {s['stop']} target {s['target']}", phase="IDLE", data=s)
+        req = TradeRequest(self.scanner_symbol, s["direction"], s["stop"], s["target"], None, source="scalp")
+        verdict = self.preview(req)
+        summary = verdict.get("summary", {})
+        if not summary.get("can_execute"):
+            reasons = [f["reason"] for f in summary.get("failed", [])]
+            self.last_block = f"{s['direction']} {self.scanner_symbol} blocked: " + ("; ".join(reasons) or "not verified")
+            self.emit("scanner", f"Setup not taken: {self.last_block}", phase="IDLE", level="warning")
+            return
+        self.last_block = None
         if self.mode == cfg.PAPER:
-            req = TradeRequest(self.scanner_symbol, s["direction"], s["stop"], s["target"], None, source="scalp")
             self.execute(req, key=AuditLog.new_op_id())
 
     def narration(self) -> dict:
         """What the agent sees right now, in plain English. Read-only."""
         with self._lock:
-            return narrate(self.last_scalp, self.scanner_on, self.mode, connected=self.adapter.connected)
+            view = narrate(self.last_scalp, self.scanner_on, self.mode, connected=self.adapter.connected)
+            if self.last_block and self.scanner_on:
+                view = {**view, "lines": view["lines"] + [f"Setup not taken: {self.last_block}"]}
+            return view
 
     def _chart_write(self, write) -> None:
         """Chart drawing is optional. A failed write is logged and never stops trading or scanning."""

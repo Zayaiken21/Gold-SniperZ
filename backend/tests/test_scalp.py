@@ -126,12 +126,27 @@ def test_paper_auto_trade_places_each_setup_once(tmp_path):
     engine, _ = make_engine(tmp_path)
     engine.scanner_set(enabled=True)
     engine.scalp = lambda symbol: _ready_scalp()
+    engine.preview = lambda req, deviation=10: {"summary": {"can_execute": True, "failed": []}}
     orders = []
     engine.execute = lambda req, key, deviation=10: orders.append((req.side, req.stop_loss, req.take_profit)) or {}
     engine.scanner_tick()
     engine.scanner_last = 0  # let the next scan run immediately
     engine.scanner_tick()  # same setup again
     assert orders == [("BUY", 131.8, 135.0)]
+
+
+def test_setup_blocked_by_verification_is_not_traded_and_says_why(tmp_path):
+    from tests.test_engine_gates import make_engine
+    engine, _ = make_engine(tmp_path)
+    engine.scanner_set(enabled=True)
+    engine.scalp = lambda symbol: _ready_scalp()
+    engine.preview = lambda req, deviation=10: {"summary": {"can_execute": False, "failed": [
+        {"reason": "Spread 80 points exceeds limit 60"}]}}
+    orders = []
+    engine.execute = lambda req, key, deviation=10: orders.append(req) or {}
+    engine.scanner_tick()
+    assert orders == []
+    assert "Spread 80 points" in engine.last_block
 
 
 def test_live_mode_never_places_an_order_automatically(tmp_path):

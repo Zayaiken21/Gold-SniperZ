@@ -87,6 +87,32 @@ def pullback_setup(m5: list[Candle], bias: str) -> dict | None:
     return {"stop": stop, "detail": detail, "resume": resume, "impulse": impulse}
 
 
+def pick_target(direction: str, entry: float, stop: float, m15: list[Candle], levels: dict,
+                min_reward_risk: float) -> float | None:
+    """The nearest 15-minute target that still pays at least min_reward_risk: equilibrium of the
+    impulse, or opposing liquidity. Closer targets are hit more often; the reward gate keeps them worth taking."""
+    pd = premium_discount(m15, detect_bos(m15))
+    candidates: list[float] = []
+    if pd is not None:
+        eq = pd["equilibrium"]
+        if (direction == "BUY" and eq > entry) or (direction == "SELL" and eq < entry):
+            candidates.append(eq)
+    if direction == "BUY":
+        candidates += [p for p in levels["buy_side"] if p > entry]
+        candidates.sort()
+    else:
+        candidates += [p for p in levels["sell_side"] if p < entry]
+        candidates.sort(reverse=True)
+    risk = abs(entry - stop)
+    if risk <= TOLERANCE:
+        return None
+    for target in candidates:
+        if abs(target - entry) / risk >= min_reward_risk:
+            return target
+    # Nothing pays enough: report the farthest level, so the reward-to-risk gate shows the best available.
+    return candidates[-1] if candidates else None
+
+
 SR_TOLERANCE = 0.25   # a pullback extreme within 25% of the impulse size counts as touching a level
 
 
@@ -104,12 +130,10 @@ def continuation_setup(series: dict[str, list[Candle]], direction: str, min_rewa
     label = "support" if direction == "BUY" else "resistance"
 
     entry = m5[-1].close
-    m15_levels = liquidity_levels(m15)
+    target = pick_target(direction, entry, stop, m15, liquidity_levels(m15), min_reward_risk)
     if direction == "BUY":
-        target = min((p for p in m15_levels["buy_side"] if p > entry), default=None)
         risk, reward = entry - stop, (target - entry) if target is not None else 0.0
     else:
-        target = max((p for p in m15_levels["sell_side"] if p < entry), default=None)
         risk, reward = stop - entry, (entry - target) if target is not None else 0.0
     rr = round(reward / risk, 2) if risk > TOLERANCE and target is not None else None
 
@@ -213,12 +237,11 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
     if not in_zone:
         return _result(False, f"Price is not in {wanted} for a {bias}", conds)
     levels = liquidity_levels(m15)
+    target = pick_target(bias, entry, stop, m15, levels, min_reward_risk)
     if bias == "BUY":
-        target = min((p for p in levels["buy_side"] if p > entry), default=None)
         risk = entry - stop if stop is not None else 0.0
         reward = (target - entry) if target is not None else 0.0
     else:
-        target = max((p for p in levels["sell_side"] if p < entry), default=None)
         risk = stop - entry if stop is not None else 0.0
         reward = (entry - target) if target is not None else 0.0
 
