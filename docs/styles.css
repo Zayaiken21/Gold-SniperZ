@@ -492,4 +492,5 @@ code { font-family: "JetBrains Mono", monospace; font-size: 12px; color: #a5f3fc
 /* Run analysis row: max-open control sits beside the button. */
 .run-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
 .max-open { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; color: var(--muted, #94a3b8); }
+.max-open[hidden], .run-controls [hidden] { display: none !important; }
 .max-open select { min-width: 64px; }

@@ -44,6 +44,10 @@ class EmergencyRequest(BaseModel):
     confirmation: str = Field("", max_length=64)
 
 
+class ChartSwitchBody(BaseModel):
+    symbol: str = Field(pattern=SYMBOL_PATTERN)
+
+
 class MarkupBody(BaseModel):
     enabled: bool
 
@@ -242,6 +246,10 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     @app.get("/api/agent/scanner", dependencies=[Depends(auth)])
     def scanner_status():
         return engine.scanner_status()
+
+    @app.post("/api/agent/chart-switch", dependencies=[Depends(write_guard)])
+    def chart_switch(body: ChartSwitchBody):
+        return engine.chart_switch(body.symbol.upper())
 
     @app.post("/api/agent/markup", dependencies=[Depends(write_guard)])
     def markup(body: MarkupBody):

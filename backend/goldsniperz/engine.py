@@ -321,6 +321,12 @@ class Engine:
         except OSError as exc:
             self.emit("chart", f"Chart command not written: {exc}", phase="IDLE", level="warning")
 
+    def chart_switch(self, symbol: str) -> dict:
+        """Switch the MT5 chart to a pair. Runs on every pair click, whether or not the scanner is on."""
+        with self._lock:
+            self._chart_write(lambda: self.chart.switch(symbol))
+            return {"ok": True, "symbol": symbol}
+
     def set_markup(self, enabled: bool) -> dict:
         with self._lock:
             self.chart_markup = bool(enabled)

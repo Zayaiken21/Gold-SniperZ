@@ -153,6 +153,8 @@ function selectSymbol(symbol) {
   state.signal = null;
   renderSignal();
   prefillTicket();
+  // Every pair click moves the MT5 chart, whether or not the scanner is on.
+  if (state.token) api("/api/agent/chart-switch", { method: "POST", body: { symbol } }).catch(() => {});
   // If the scanner is running, move it to the pair just clicked instead of leaving it on the old one.
   if ($("analyze-btn").dataset.scanning === "1") {
     api("/api/agent/scanner", { method: "POST", body: { enabled: true, symbol } })

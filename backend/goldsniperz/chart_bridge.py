@@ -37,8 +37,21 @@ class ChartBridge:
         fd, tmp = tempfile.mkstemp(dir=str(self.common_dir), prefix=".gsz_", suffix=".tmp")
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write(body)
-        os.replace(tmp, self.path)
-        return {"path": str(self.path), "id": command.get("id")}
+        # On Windows the replace fails while MT5 has the command file open for reading. Retry
+        # briefly; MT5 reads it every couple of seconds, so the write gets through.
+        last_error: OSError | None = None
+        for _ in range(30):
+            try:
+                os.replace(tmp, self.path)
+                return {"path": str(self.path), "id": command.get("id")}
+            except PermissionError as exc:
+                last_error = exc
+                time.sleep(0.1)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise last_error
 
     def switch(self, symbol: str, timeframe: str = "M15") -> dict:
         return self.write({"id": uuid.uuid4().hex[:12], "action": "switch", "symbol": symbol,

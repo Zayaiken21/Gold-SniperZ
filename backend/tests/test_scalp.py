@@ -225,3 +225,11 @@ def test_switching_pairs_survives_a_market_watch_failure(tmp_path):
     result = engine.scanner_set(True, "eurusd")
     assert result["enabled"] is True
     assert engine.scanner_status()["symbol"] == "EURUSD"
+
+
+def test_chart_write_replaces_an_existing_command_file(tmp_path):
+    from goldsniperz.chart_bridge import ChartBridge
+    bridge = ChartBridge(common_dir=tmp_path, login="1")
+    bridge.switch("EURUSD")
+    bridge.switch("GBPUSD")
+    assert "symbol=GBPUSD" in bridge.path.read_text(encoding="utf-8")
