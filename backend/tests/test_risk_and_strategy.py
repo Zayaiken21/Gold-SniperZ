@@ -127,3 +127,22 @@ def test_long_setup_outside_discount_is_rejected():
     pd = [c for c in sig.conditions if c.name == "PREMIUM_DISCOUNT"][0]
     assert pd.met is False
     assert sig.valid is False
+
+
+def test_no_gap_at_1830_new_york_time():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    # 18:30 New York in December (EST, UTC-5) is 23:30 UTC: the Asian session must be open.
+    ts_est = int(datetime(2026, 12, 10, 18, 30, tzinfo=ZoneInfo("America/New_York")).timestamp())
+    assert session_flags(ts_est) == {"ASIAN"}
+    # 18:30 New York in July (EDT, UTC-4) is also Asian, because the sessions follow New York clock time.
+    ts_edt = int(datetime(2026, 7, 10, 18, 30, tzinfo=ZoneInfo("America/New_York")).timestamp())
+    assert session_flags(ts_edt) == {"ASIAN"}
+
+
+def test_on_screen_time_is_new_york_time():
+    from goldsniperz.nytime import ny_clock
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    ts = int(datetime(2026, 12, 10, 18, 5, 9, tzinfo=ZoneInfo("America/New_York")).timestamp())
+    assert ny_clock(ts) == "18:05:09"

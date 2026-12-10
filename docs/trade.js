@@ -133,7 +133,7 @@ function renderOrders(orders) {
     head.append(title, badge);
     const detail = document.createElement("div");
     detail.className = "muted small";
-    const when = new Date(o.created * 1000).toLocaleTimeString();
+    const when = new Date(o.created * 1000).toLocaleTimeString("en-US", { timeZone: "America/New_York" }) + " ET";
     const fill = o.fill_price ? ` · fill ${o.fill_price}` : "";
     const ticket = o.ticket ? ` · ticket ${o.ticket}` : "";
     detail.textContent = `${when}${fill}${ticket}${o.message ? ` · ${o.message}` : ""}`;

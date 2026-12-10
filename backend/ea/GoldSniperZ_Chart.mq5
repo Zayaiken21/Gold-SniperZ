@@ -79,6 +79,32 @@ void OnTick()
    UpdateLivePrice();
 }
 
+// New York time (Eastern, with US daylight saving). DST starts the 2nd Sunday of March at 2am local (07:00 UTC)
+// and ends the 1st Sunday of November at 2am local (06:00 UTC).
+int NthSundayDay(int year, int month, int nth)
+{
+   MqlDateTime d;
+   d.year = year; d.mon = month; d.day = 1; d.hour = 0; d.min = 0; d.sec = 0;
+   TimeToStruct(StructToTime(d), d);
+   int first = 1 + (7 - d.day_of_week) % 7;      // day_of_week: 0 = Sunday
+   return(first + 7 * (nth - 1));
+}
+
+bool NYDaylightSaving(datetime utc)
+{
+   MqlDateTime t;
+   TimeToStruct(utc, t);
+   MqlDateTime s; s.year = t.year; s.mon = 3;  s.day = NthSundayDay(t.year, 3, 2); s.hour = 7; s.min = 0; s.sec = 0;
+   MqlDateTime e; e.year = t.year; e.mon = 11; e.day = NthSundayDay(t.year, 11, 1); e.hour = 6; e.min = 0; e.sec = 0;
+   return(utc >= StructToTime(s) && utc < StructToTime(e));
+}
+
+datetime NYTime()
+{
+   datetime utc = TimeGMT();
+   return(utc + (NYDaylightSaving(utc) ? -4 : -5) * 3600);
+}
+
 void UpdateLivePrice()
 {
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
@@ -107,7 +133,7 @@ void UpdateLivePrice()
       ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y);
    }
    string text = "LIVE  " + _Symbol + "  bid " + DoubleToString(bid, dg) + "  ask " + DoubleToString(ask, dg)
-               + "  updated " + TimeToString(TimeCurrent(), TIME_SECONDS);
+               + "  updated " + TimeToString(NYTime(), TIME_SECONDS) + " ET";
    ObjectSetString(0, obj, OBJPROP_TEXT, text);
    ChartRedraw();
 }
@@ -251,7 +277,7 @@ void WriteStatus()
    FileWriteString(h, "last_id=" + g_last_status_id + "\n");
    FileWriteString(h, "last_action=" + g_last_status_action + "\n");
    FileWriteString(h, "result=" + g_last_status_result + "\n");
-   FileWriteString(h, "updated=" + TimeToString(TimeCurrent(), TIME_SECONDS) + "\n");
+   FileWriteString(h, "updated=" + TimeToString(NYTime(), TIME_SECONDS) + " ET\n");
    FileClose(h);
 }
 

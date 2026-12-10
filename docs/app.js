@@ -52,7 +52,7 @@ function fmt(n, digits = 2) {
 }
 
 function clock(ts) {
-  return new Date(ts * 1000).toLocaleTimeString([], { hour12: false });
+  return new Date(ts * 1000).toLocaleTimeString("en-US", { hour12: false, timeZone: "America/New_York" }) + " ET";
 }
 
 function toast(message, level = "info") {

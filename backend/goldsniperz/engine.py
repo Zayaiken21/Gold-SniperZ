@@ -23,6 +23,7 @@ from . import config as cfg
 from .audit import AuditLog
 from .risk import LotSizing, RiskLimits, lot_on_step, reward_to_risk, size_position
 from .chart_bridge import ChartBridge
+from .nytime import ny_clock, ny_datetime
 from .scalp import narrate, scalp_setup
 from .smc import read_timeframes
 from .strategy import ALL_CONDITIONS, DEFAULT_ENABLED, Signal, evaluate, session_flags
@@ -370,7 +371,7 @@ class Engine:
             self.last_scalp = result
             if self.chart_markup:
                 # The time stamp shows when the words were last made, so stale text is easy to spot.
-                story = f"Updated {time.strftime('%H:%M:%S')} (PC time). " + \
+                story = f"Updated {ny_clock(self._now())} ET. " + \
                         " ".join(narrate(result, True, self.mode, True)["lines"])
                 self._chart_write(lambda: self.chart.markup(symbol, result.get("levels", {}), True, text=story))
             if not quiet:
@@ -439,7 +440,7 @@ class Engine:
         if equity <= 0:
             return 0.0
         now = self._clock()
-        midnight = datetime.fromtimestamp(now, tz=timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+        midnight = ny_datetime(now).replace(hour=0, minute=0, second=0, microsecond=0)   # the daily reset is New York midnight
         if self.mode == cfg.PAPER:
             today = [t for t in self.audit.paper_closed() if t["closed_at"] >= midnight.timestamp()]
             pnl = sum(t["pnl"] or 0.0 for t in today)
@@ -494,7 +495,7 @@ class Engine:
             quote_max_age=self.settings.quote_max_age_seconds,
             session_active=session_flags(now),
             limits=self.limits,
-            weekday_open=datetime.fromtimestamp(now, tz=timezone.utc).weekday() < 5,
+            weekday_open=ny_datetime(now).weekday() < 5,
             signal_direction=(req.side if req.source in ("scalp", "test") else (sig.direction if sig else None)),
             signal_valid=(True if req.source in ("scalp", "test") else (sig.valid if sig else False)),
             signal_age=(0.0 if req.source in ("scalp", "test") else ((now - sig.generated_at) if sig else None)),

@@ -28,9 +28,9 @@ DEFAULT_ENABLED = frozenset(
     {"MARKET_STRUCTURE", "BOS", "FVG", "PREMIUM_DISCOUNT", "PREV_DAY_HL", "SESSION", "MTF_CONFIRMATION"}
 )
 
-# Session windows in UTC hours. Broker session specs vary, so these are documented defaults.
-# Sessions in UTC. Asian wraps past midnight, so 21:00 to 09:00 UTC (5pm to 4am New York) has no gap.
-SESSION_WINDOWS_UTC = {"ASIAN": (21.0, 9.0), "LONDON": (7.0, 16.0), "NEW_YORK": (12.0, 21.0)}
+# Session windows in New York time (Eastern, with daylight saving). Broker session specs vary, so these are defaults.
+# Asian wraps past midnight, so 17:00 to 03:00 has no gap with London and New York.
+SESSION_WINDOWS_NY = {"ASIAN": (17.0, 3.0), "LONDON": (3.0, 12.0), "NEW_YORK": (8.0, 17.0)}
 
 
 @dataclass(frozen=True)
@@ -89,11 +89,12 @@ class Signal:
 
 
 def session_flags(ts: int) -> set[str]:
-    dt = datetime.fromtimestamp(ts, tz=timezone.utc)
+    from .nytime import ny_datetime
+    dt = ny_datetime(ts)
     hour = dt.hour + dt.minute / 60.0
     def inside(start: float, end: float) -> bool:
         return start <= hour < end if start < end else (hour >= start or hour < end)
-    return {name for name, (start, end) in SESSION_WINDOWS_UTC.items() if inside(start, end)}
+    return {name for name, (start, end) in SESSION_WINDOWS_NY.items() if inside(start, end)}
 
 
 def swing_points(candles: list[Candle], left: int = 2, right: int = 2) -> list[Swing]:
