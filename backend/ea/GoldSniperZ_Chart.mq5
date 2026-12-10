@@ -12,7 +12,9 @@ input int    PollSeconds   = 2;                                // how often to r
 input int    TextWidthChars = 58;                              // wrap width of the on-chart explanation
 input bool   ShowLivePrice  = true;                            // live bid/ask line, updated every second
 
-string g_last_id = "";
+string g_last_status_id = "";
+string g_last_status_action = "";
+string g_last_status_result = "";
 const string PREFIX = "GSZ_";
 bool     g_markup_on = false;
 datetime g_last_live = 0;
@@ -21,6 +23,7 @@ datetime g_last_live = 0;
 int OnInit()
 {
    EventSetTimer(PollSeconds);
+   WriteStatus();
    Print("GoldSniperZ chart controller started. Reading ", CommandFile);
    return(INIT_SUCCEEDED);
 }
@@ -100,44 +103,84 @@ void UpdateLivePrice()
 }
 
 //+------------------------------------------------------------------+
+double IdKey(string id)
+{
+   double k = 0;
+   for(int i = 0; i < StringLen(id); i++)
+      k = MathMod(k * 31.0 + (double)StringGetCharacter(id, i), 1000000007.0);
+   return(k);
+}
+
+string LastIdName()
+{
+   return("GSZ_last_" + IntegerToString(ChartID()));
+}
+
 void OnTimer()
 {
    string keys[], vals[];
    int count = 0;
-   if(!ReadCommand(keys, vals, count))
-      return;
-
-   string id = Get(keys, vals, count, "id");
-   if(id == "" || id == g_last_id)
-      return;                       // already handled this command
-   g_last_id = id;
-
-   string action = Get(keys, vals, count, "action");
-   string symbol = Get(keys, vals, count, "symbol");
-   string tf     = Get(keys, vals, count, "timeframe");
-
-   if(action == "switch")
-      SwitchChart(symbol, tf);
-   else if(action == "markup" || action == "clear")
+   if(ReadCommand(keys, vals, count))
    {
-      if(symbol != "" && symbol != _Symbol)
+      string id = Get(keys, vals, count, "id");
+      if(id != "")
       {
-         // Switching the chart restarts this EA, which then reads the same command and draws it.
-         g_last_id = "";
-         SwitchChart(symbol, tf);
-         return;
-      }
-      if(action == "markup")
-      {
-         g_markup_on = true;
-         DrawSetup(symbol, keys, vals, count);
-      }
-      else
-      {
-         g_markup_on = false;
-         ClearDrawings();
+         double key = IdKey(id);
+         bool done = GlobalVariableCheck(LastIdName()) && GlobalVariableGet(LastIdName()) == key;
+         if(!done)
+         {
+            string action = Get(keys, vals, count, "action");
+            string symbol = Get(keys, vals, count, "symbol");
+            string tf     = Get(keys, vals, count, "timeframe");
+            bool elsewhere = (symbol != "" && symbol != _Symbol);
+
+            if(action == "switch" && elsewhere)
+            {
+               SwitchChart(symbol, tf);            // this restarts the EA on the new pair; the new copy finishes
+               return;
+            }
+            if((action == "markup" || action == "clear") && elsewhere)
+            {
+               SwitchChart(symbol, tf);            // the new copy reads this same command and draws it
+               return;
+            }
+            if(action == "markup")
+            {
+               g_markup_on = true;
+               DrawSetup(symbol, keys, vals, count);
+            }
+            else if(action == "clear")
+            {
+               g_markup_on = false;
+               ClearDrawings();
+            }
+            GlobalVariableSet(LastIdName(), key);
+            g_last_status_id = id;
+            g_last_status_action = action;
+            g_last_status_result = "OK";
+         }
       }
    }
+   WriteStatus();
+}
+
+// Status for the backend and dashboard: which pair this chart is on, and the last command's result.
+void WriteStatus()
+{
+   string name = CommandFile;
+   if(StringFind(name, "chart_") >= 0)
+      StringReplace(name, "chart_", "status_");
+   else
+      name = "goldsniperz_status_default.txt";     // never overwrite the command file
+   int h = FileOpen(name, FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_COMMON);
+   if(h == INVALID_HANDLE)
+      return;
+   FileWriteString(h, "chart_symbol=" + _Symbol + "\n");
+   FileWriteString(h, "last_id=" + g_last_status_id + "\n");
+   FileWriteString(h, "last_action=" + g_last_status_action + "\n");
+   FileWriteString(h, "result=" + g_last_status_result + "\n");
+   FileWriteString(h, "updated=" + TimeToString(TimeCurrent(), TIME_SECONDS) + "\n");
+   FileClose(h);
 }
 
 //+------------------------------------------------------------------+
@@ -158,7 +201,10 @@ void SwitchChart(string symbol, string tf)
       return;
    SymbolSelect(symbol, true);                       // make sure the pair is in Market Watch
    if(!ChartSetSymbolPeriod(0, symbol, ParseTimeframe(tf)))
+   {
+      g_last_status_result = "FAILED switching to " + symbol + " err " + IntegerToString(GetLastError());
       Print("Could not switch chart to ", symbol, " err ", GetLastError());
+   }
    ChartRedraw();
 }
 

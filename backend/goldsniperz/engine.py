@@ -321,6 +321,12 @@ class Engine:
         except OSError as exc:
             self.emit("chart", f"Chart command not written: {exc}", phase="IDLE", level="warning")
 
+    def chart_status(self) -> dict:
+        status = self.chart.read_status()
+        if status is None:
+            return {"ok": False, "reason": "The MT5 chart has not reported yet. Attach the GoldSniperZ_Chart EA to a chart."}
+        return {"ok": True, **status}
+
     def chart_switch(self, symbol: str) -> dict:
         """Switch the MT5 chart to a pair. Runs on every pair click, whether or not the scanner is on."""
         with self._lock:

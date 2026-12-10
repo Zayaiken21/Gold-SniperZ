@@ -233,3 +233,12 @@ def test_chart_write_replaces_an_existing_command_file(tmp_path):
     bridge.switch("EURUSD")
     bridge.switch("GBPUSD")
     assert "symbol=GBPUSD" in bridge.path.read_text(encoding="utf-8")
+
+
+def test_chart_status_reads_what_the_ea_reported(tmp_path):
+    from goldsniperz.chart_bridge import ChartBridge
+    bridge = ChartBridge(common_dir=tmp_path, login="9")
+    assert bridge.read_status() is None
+    bridge.status_path.write_text("chart_symbol=EURUSD\nresult=OK\n", encoding="utf-8")
+    status = bridge.read_status()
+    assert status["chart_symbol"] == "EURUSD" and status["result"] == "OK"

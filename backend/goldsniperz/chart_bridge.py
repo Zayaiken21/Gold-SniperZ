@@ -53,6 +53,24 @@ class ChartBridge:
             pass
         raise last_error
 
+    @property
+    def status_path(self) -> Path:
+        return self.common_dir / f"goldsniperz_status_{self.login}.txt"
+
+    def read_status(self) -> dict | None:
+        """What the EA last reported: the pair its chart is on, and the result of its last command."""
+        try:
+            text = self.status_path.read_text(encoding="utf-8")
+            age = time.time() - self.status_path.stat().st_mtime
+        except OSError:
+            return None
+        out = {"age_seconds": round(age, 1)}
+        for line in text.splitlines():
+            if "=" in line:
+                key, value = line.split("=", 1)
+                out[key.strip()] = value.strip()
+        return out
+
     def switch(self, symbol: str, timeframe: str = "M15") -> dict:
         return self.write({"id": uuid.uuid4().hex[:12], "action": "switch", "symbol": symbol,
                            "timeframe": timeframe, "written": int(time.time())})

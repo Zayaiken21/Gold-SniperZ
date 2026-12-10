@@ -253,6 +253,23 @@ async function refreshLive() {
 }
 setInterval(refreshLive, 5000);
 
+// What the MT5 chart actually shows, as the EA reports it. If it differs from the pair you picked, say so.
+async function refreshChartStatus() {
+  if (!state.token) return;
+  const el = $("mt5-chart");
+  try {
+    const s = await api("/api/agent/chart-status");
+    if (!s.ok) { el.textContent = `MT5 chart: ${s.reason}`; return; }
+    const stale = s.age_seconds > 20 ? " (EA not reporting; is MT5 open and the EA attached?)" : "";
+    const mismatch = s.chart_symbol !== state.selected ? `, dashboard is on ${state.selected}` : "";
+    const failed = s.result && s.result !== "OK" ? ` · last command: ${s.result}` : "";
+    el.textContent = `MT5 chart: ${s.chart_symbol}${mismatch}${failed}${stale}`;
+  } catch (err) {
+    el.textContent = `MT5 chart: ${err.message}`;
+  }
+}
+setInterval(refreshChartStatus, 4000);
+
 // Run analysis starts the scanner; pressing it again stops it. In PAPER (demo) mode the
 // backend trades each ready setup itself. In LIVE mode it only alerts and you confirm.
 $("markup-toggle").addEventListener("change", async (e) => {

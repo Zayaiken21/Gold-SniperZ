@@ -255,6 +255,10 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     def scanner_status():
         return engine.scanner_status()
 
+    @app.get("/api/agent/chart-status", dependencies=[Depends(auth)])
+    def chart_status():
+        return engine.chart_status()
+
     @app.post("/api/agent/chart-switch", dependencies=[Depends(analysis_guard)])
     def chart_switch(body: ChartSwitchBody):
         return engine.chart_switch(body.symbol.upper())
