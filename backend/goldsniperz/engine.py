@@ -418,7 +418,9 @@ class Engine:
                     continue
                 price = quote.bid if pos["side"] == "BUY" else quote.ask
                 plan = plan_stop(pos["side"], entry, initial, pos["sl"], price, m5)
-                if not plan["changed"]:
+                # Ignore moves smaller than a tick: the broker treats them as "No changes".
+                min_move = max(abs(price) * 2e-5, 1e-9)
+                if not plan["changed"] or abs(plan["stop"] - pos["sl"]) < min_move:
                     self.stop_suggestion.pop(ticket, None)
                     continue
                 if self.mode == cfg.PAPER and self.adapter.is_demo():
@@ -428,6 +430,8 @@ class Engine:
                                           ticket=ticket, mode="PAPER", result="moved", payload=plan)
                         self.emit("trade", f"Stop moved to {plan['stop']} on ticket {ticket}: {plan['note']}",
                                   phase="MONITORING")
+                    elif res.get("retcode") == 10025 or "no changes" in str(res.get("comment", "")).lower():
+                        pass  # the broker already has this stop; nothing to report
                     else:
                         self.emit("trade", f"Stop move refused on ticket {ticket}: {res.get('comment')}",
                                   phase="IDLE", level="warning")
