@@ -107,8 +107,8 @@ function renderHeader(s) {
   connPill.className = `pill conn-${conn.toLowerCase()}`;
   $("latency").textContent = s.latency_ms !== null && s.latency_ms !== undefined ? `${fmt(s.latency_ms, 0)} ms` : "—";
   const acct = s.account;
-  $("balance").textContent = acct ? `${fmt(acct.balance)} ${acct.currency}` : "—";
-  $("equity").textContent = acct ? `${fmt(acct.equity)} ${acct.currency}` : "—";
+  $("acct-balance").textContent = acct ? `${fmt(acct.balance)} ${acct.currency}` : "—";
+  $("acct-equity").textContent = acct ? `${fmt(acct.equity)} ${acct.currency}` : "—";
 
   const m = MODE_LABEL[s.mode] || MODE_LABEL.ANALYSIS_ONLY;
   const modePill = $("mode-pill");
