@@ -6,9 +6,11 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const COLORS = {
-  cyan: new THREE.Color("#22d3ee"),
-  blue: new THREE.Color("#3b82f6"),
-  violet: new THREE.Color("#a78bfa"),
+  cyan: new THREE.Color("#00e5ff"),
+  blue: new THREE.Color("#2f6bff"),
+  violet: new THREE.Color("#b04dff"),
+  magenta: new THREE.Color("#ff3fd0"),
+  amber: new THREE.Color("#ffb020"),
   white: new THREE.Color("#e2e8f0"),
   dim: new THREE.Color("#1e293b"),
   red: new THREE.Color("#f43f5e"),
@@ -37,7 +39,7 @@ const PHASE_PROFILE = {
 };
 
 export class NeuralGlobe {
-  constructor(container, { nodeCount = 520, particleCount = 120 } = {}) {
+  constructor(container, { nodeCount = 520, particleCount = 180 } = {}) {
     this.container = container;
     this.connected = false;
     this.phase = "IDLE";
@@ -105,7 +107,11 @@ export class NeuralGlobe {
     }
     this.nodeNormals = normals;
     // Each node is tinted from violet (bottom) to cyan (top) for a layered, neural look.
-    this.nodeTints = normals.map((n) => COLORS.violet.clone().lerp(COLORS.cyan, (n.y + 1) / 2));
+    this.nodeTints = normals.map((n, i) => {
+      if (i % 9 === 4) return COLORS.amber.clone();
+      if (i % 6 === 1) return COLORS.magenta.clone();
+      return COLORS.violet.clone().lerp(COLORS.cyan, (n.y + 1) / 2);
+    });
     this.nodeBase = new Float32Array(count);
     this.nodeLevel = new Float32Array(count);
     this.nodeTarget = new Float32Array(count);
@@ -172,16 +178,21 @@ export class NeuralGlobe {
   _buildParticles(count) {
     this.particles = [];
     const positions = new Float32Array(count * 3);
+    const colors = new Float32Array(count * 3);
+    const palette = [COLORS.cyan, COLORS.magenta, COLORS.amber, COLORS.violet];
     for (let i = 0; i < count; i++) {
       this.particles.push({ edge: Math.floor(Math.random() * this.edges.length), t: Math.random(),
-        speed: 0.15 + Math.random() * 0.25, dir: Math.random() < 0.5 ? 1 : -1 });
+        speed: 0.15 + Math.random() * 0.3, dir: Math.random() < 0.5 ? 1 : -1 });
+      const c = palette[i % palette.length];
+      colors.set([c.r, c.g, c.b], i * 3);
     }
     const geom = new THREE.BufferGeometry();
     geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     this.particlePositions = positions;
     this.particlePoints = new THREE.Points(
       geom,
-      new THREE.PointsMaterial({ size: 0.07, color: COLORS.cyan, map: this._glowTexture(), transparent: true, opacity: 0.95,
+      new THREE.PointsMaterial({ size: 0.11, vertexColors: true, map: this._glowTexture(), transparent: true, opacity: 0.95,
         depthWrite: false, blending: THREE.AdditiveBlending }),
     );
     this.root.add(this.particlePoints);
@@ -360,8 +371,9 @@ export class NeuralGlobe {
       this.profile = PHASE_PROFILE[this.phase] || PHASE_PROFILE.IDLE;
     }
     const disconnected = !this.connected;
-    this.particlePoints.visible = !disconnected;
-    this.edgeLines.material.opacity = disconnected ? 0.25 : 0.9;
+    this.particlePoints.visible = true;
+    this.particlePoints.material.opacity = disconnected ? 0.45 : 0.95;
+    this.edgeLines.material.opacity = disconnected ? 0.3 : 0.9;
     this.nodePoints.material.opacity = disconnected ? 0.35 : 0.95;
     this.atmosphere.material.opacity = disconnected ? 0.35 : 1.0;
   }
@@ -413,7 +425,9 @@ export class NeuralGlobe {
         const d = Math.abs(i - front);
         if (d < 40) target += (1 - d / 40) * 0.7 * p.scan;
       }
-      target += this.connected ? 0.08 * Math.sin(t * 1.3 + i * 0.37) : 0;
+      target += this.connected
+        ? 0.18 * Math.sin(t * 2.1 - this.nodeNormals[i].y * 5 + i * 0.37)
+        : 0.06 * Math.sin(t * 0.8 + i * 0.37);
       this.nodeTarget[i] = target;
     }
 
@@ -443,7 +457,7 @@ export class NeuralGlobe {
     const ease = 1 - Math.exp(-dt * 6);
     for (let i = 0; i < this.nodeCount; i++) {
       this.nodeLevel[i] += (this.nodeTarget[i] - this.nodeLevel[i]) * ease;
-      const lvl = Math.min(1.4, this.nodeLevel[i]);
+      const lvl = Math.min(1.9, this.nodeLevel[i]);
       const c = this.connected ? this.nodeTints[i] : COLORS.dim;
       const mix = this.emergency && this.connected ? COLORS.red : c;
       this.nodeColors[i * 3] = mix.r * lvl;
@@ -456,7 +470,8 @@ export class NeuralGlobe {
     for (let e = 0; e < this.edges.length; e++) {
       const [a, b] = this.edges[e];
       const lit = (this.nodeLevel[a] + this.nodeLevel[b]) * 0.5;
-      const lvl = (this.connected ? p.edge * 0.5 + 0.1 : 0.04) + lit * 0.35;
+      const wave = Math.max(0, Math.sin(t * 2.4 - (this.nodeNormals[a].y + this.nodeNormals[b].y) * 2.5));
+      const lvl = (this.connected ? p.edge * 0.5 + 0.1 : 0.05) + lit * 0.35 + (this.connected ? 0.3 * wave : 0.05 * wave);
       const col = this.emergency && this.connected ? COLORS.red : (this.connected ? COLORS.blue : COLORS.dim);
       for (let v = 0; v < 2; v++) {
         this.edgeColors[e * 6 + v * 3] = col.r * lvl;
@@ -467,10 +482,11 @@ export class NeuralGlobe {
     this.edgeLines.geometry.attributes.color.needsUpdate = true;
 
     // Particles travel along edges (information flow) only while connected.
-    if (this.connected) {
+    {
+      const pace = this.connected ? 1 : 0.3;
       for (let i = 0; i < this.particles.length; i++) {
         const pr = this.particles[i];
-        pr.t += pr.speed * motion * 1.4 * dt * pr.dir;
+        pr.t += pr.speed * motion * 1.4 * pace * dt * pr.dir;
         if (pr.t > 1 || pr.t < 0) {
           pr.t = pr.t > 1 ? 0 : 1;
           pr.edge = Math.floor(Math.random() * this.edges.length);
