@@ -24,23 +24,35 @@
 
   <header class="topbar glass">
     <div class="brand">
-      <span class="brand-mark" aria-hidden="true"></span>
+      <svg class="brand-logo" viewBox="0 0 64 64" aria-hidden="true">
+        <defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff2b8"/><stop offset="0.5" stop-color="#ffc53d"/><stop offset="1" stop-color="#ff3fd0"/></linearGradient></defs>
+        <path d="M14 30 L20 14 L26 24 L32 10 L38 24 L44 14 L50 30 Z" fill="url(#lg)"/>
+        <circle cx="32" cy="40" r="15" fill="none" stroke="#22e6ff" stroke-width="2.2" opacity="0.9"/>
+        <ellipse cx="32" cy="40" rx="22" ry="7" fill="none" stroke="#b26bff" stroke-width="1.6" opacity="0.85"/>
+        <circle cx="32" cy="40" r="4.5" fill="#22e6ff"/><circle cx="17" cy="36" r="2.6" fill="#ffc53d"/><circle cx="47" cy="44" r="2.6" fill="#ff3fd0"/>
+      </svg>
       <span class="brand-name"><span class="gold">Gold</span> <b>SniperZ</b></span>
     </div>
-    <div class="top-stats">
-      <div class="stat"><span class="label">MT5</span><span id="conn-pill" class="pill conn-disconnected">DISCONNECTED</span></div>
-      <div class="stat"><span class="label">Mode</span><span id="mode-pill" class="pill mode-analysis">ANALYSIS ONLY</span><span id="mode-note" class="note hide-sm">No orders can be placed</span></div>
-      <div class="stat"><span class="label">Balance</span><span id="balance" class="value">—</span></div>
-      <div class="stat"><span class="label">Equity</span><span id="equity" class="value">—</span></div>
-      <div class="stat hide-sm"><span class="label">Latency</span><span id="latency" class="value">—</span></div>
-      <div class="stat hide-sm"><span class="label">Agent</span><span id="agent-status" class="value">Idle</span></div>
-    </div>
     <div class="top-actions">
-      <a class="btn" href="trade.html">Account</a>
-      <button id="emergency-btn" class="btn btn-danger" type="button" data-action="stop">EMERGENCY STOP</button>
-      <button id="settings-btn" class="btn" type="button">Settings</button>
+      <a class="btn" href="trade.html"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Account</span></a>
+      <button id="emergency-btn" class="btn btn-danger" type="button" data-action="stop"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v5M12 18v.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>EMERGENCY<br>STOP</span></button>
+      <button id="settings-btn" class="btn" type="button"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Settings</span></button>
     </div>
   </header>
+
+  <section class="status-strip glass" aria-label="Connection, mode and money">
+    <div class="status-pills">
+      <div class="stat"><span class="label">MT5</span><span id="conn-pill" class="pill conn-disconnected">DISCONNECTED</span></div>
+      <div class="stat"><span class="label">Mode</span><span id="mode-pill" class="pill mode-analysis">ANALYSIS ONLY</span></div>
+      <span id="mode-note" class="note">No orders can be placed</span>
+    </div>
+    <div class="money">
+      <div class="stat"><span class="label">Balance</span><span id="balance" class="value">—</span></div>
+      <div class="stat"><span class="label">Equity</span><span id="equity" class="value">—</span></div>
+      <div class="stat"><span class="label">Profit</span><span id="acct-floating" class="value">—</span></div>
+    </div>
+    <div class="meta"><span class="label">Latency</span> <span id="latency" class="value">—</span> <span class="label">Agent</span> <span id="agent-status" class="value">Idle</span></div>
+  </section>
 
   <div id="emergency-banner" class="banner banner-danger" hidden>
     <strong>Emergency stop active.</strong> New entries are blocked. <span id="emergency-reason"></span>
@@ -59,7 +71,7 @@
         <div class="globe-caption">
           <div><span class="label">Phase</span> <span id="phase-label" class="value">DISCONNECTED</span></div>
           <div><span class="label">Market</span> <span id="analysis-symbol" class="value">XAUUSD</span></div>
-          <div class="legend" role="status" aria-label="Agent stage"><span id="stage-observe" class="stage stage-observe">Observe</span><span id="stage-validate" class="stage stage-validate">Validate</span><span id="stage-verify" class="stage stage-verify">Verify</span></div>
+          <div class="legend" role="status" aria-label="Agent stage"><span id="stage-observe" class="stage stage-observe"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg><span>Observe</span></span><span id="stage-validate" class="stage stage-validate"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Validate</span></span><span id="stage-verify" class="stage stage-verify"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Verify</span></span></div>
         </div>
       </div>
 
@@ -91,6 +103,13 @@
         <label class="check-row"><input type="checkbox" id="markup-toggle" /> Draw setup on the MT5 chart</label>
         <p id="mt5-chart" class="muted small">MT5 chart: checking…</p>
         <ol id="agent-feed" class="narration" aria-live="polite"></ol>
+        <div class="ring-wrap" aria-label="Checks passed from the last verification">
+          <svg viewBox="0 0 120 120" class="ring" aria-hidden="true">
+            <circle cx="60" cy="60" r="50" class="ring-track"/>
+            <circle id="ring-arc" cx="60" cy="60" r="50" class="ring-arc" pathLength="100" stroke-dasharray="0 100"/>
+          </svg>
+          <div class="ring-text"><b id="ring-value">—</b><span id="ring-label">Checks passed</span></div>
+        </div>
         <div id="conditions" class="conditions"></div>
       </div>
     </section>
@@ -101,7 +120,6 @@
         <div class="kv"><span>Login</span><b id="acct-login">—</b></div>
         <div class="kv"><span>Balance</span><b id="acct-balance">—</b></div>
         <div class="kv"><span>Equity</span><b id="acct-equity">—</b></div>
-        <div class="kv"><span>Floating P/L</span><b id="acct-floating">—</b></div>
         <div class="kv"><span>Margin / free</span><b id="acct-margin">—</b></div>
         <div class="kv"><span>Margin level</span><b id="acct-level">—</b></div>
         <div class="kv"><span>Risk exposure</span><b id="risk-exposure">—</b></div>

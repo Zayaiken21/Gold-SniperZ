@@ -438,7 +438,17 @@ function renderPreviewSummary(p) {
   sum.append(el("p", { class: p.summary.can_execute ? "ok" : "bad" }, verdict));
 }
 
+function updateRing(results) {
+  const total = results ? results.length : 0;
+  const passed = results ? results.filter((r) => r.status === "PASSED").length : 0;
+  const pct = total ? Math.round((passed / total) * 100) : 0;
+  $("ring-arc").setAttribute("stroke-dasharray", `${pct} 100`);
+  $("ring-value").textContent = total ? `${passed}/${total}` : "—";
+  $("ring-label").textContent = total ? "Checks passed" : "Run a preview";
+}
+
 function renderChecklist(results) {
+  updateRing(results);
   const box = $("checklist");
   box.replaceChildren();
   if (!results || results.length === 0) {

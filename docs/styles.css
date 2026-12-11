@@ -732,3 +732,65 @@ input:focus, select:focus {
   .glass, .panel, .btn { transition: none; }
 }
 a.btn { text-decoration: none; }
+
+/* ===================================================================
+   Layout to match the mockup: header with logo and icon buttons,
+   status strip with pills and money, large stage pills, ring gauge.
+   =================================================================== */
+.topbar { align-items: center; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-logo { width: 46px; height: 46px; filter: drop-shadow(0 0 10px rgba(255, 197, 61, 0.6)); }
+.brand-name { font-size: 22px; font-family: var(--display); }
+.brand-name b { color: #22e6ff; font-style: italic; }
+.top-actions { display: flex; gap: 8px; align-items: stretch; }
+.top-actions .btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 84px; padding: 8px 10px; font-size: 12px; line-height: 1.15; text-align: center; }
+.top-actions .btn span { white-space: normal; }
+.ico { width: 20px; height: 20px; display: block; }
+.btn-danger .ico { width: 22px; height: 22px; }
+
+.status-strip {
+  display: grid; grid-template-columns: 1fr; gap: 10px; padding: 12px 14px; margin: 8px 0;
+  border-radius: 18px;
+}
+.status-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.status-pills .stat { display: flex; align-items: center; gap: 8px; }
+.money { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; }
+.money .stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0 12px; border-left: 1px solid rgba(255, 197, 61, 0.3); }
+.money .stat:first-child { border-left: 0; padding-left: 0; }
+.money .value { font-size: 18px; font-weight: 700; }
+.meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; font-size: 12px; }
+.note { color: var(--muted); font-size: 12px; }
+
+/* Stage pills look like the mockup's large lit buttons. */
+.legend { justify-content: space-between; width: 100%; gap: 8px; }
+.legend .stage { flex: 1; justify-content: center; padding: 10px 12px; font-size: 14px; font-weight: 600; border-radius: 14px; }
+.stage .ico { width: 18px; height: 18px; }
+.stage::before { display: none; }
+
+/* Checklist ring gauge. */
+.ring-wrap { position: relative; width: 150px; height: 150px; margin: 10px auto 6px; }
+.ring { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring-track { fill: none; stroke: rgba(34, 230, 255, 0.12); stroke-width: 9; }
+.ring-arc {
+  fill: none; stroke: #22e6ff; stroke-width: 9; stroke-linecap: round;
+  filter: drop-shadow(0 0 8px rgba(34, 230, 255, 0.9));
+  transition: stroke-dasharray 0.6s ease;
+}
+.ring-text { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.ring-text b { font-size: 26px; color: #ffffff; text-shadow: 0 0 14px rgba(34, 230, 255, 0.8); }
+.ring-text span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; }
+
+@media (min-width: 700px) {
+  .status-strip { grid-template-columns: auto 1fr auto; align-items: center; }
+  .money .value { font-size: 20px; }
+}
+
+@media (max-width: 699px) {
+  .topbar { flex-wrap: wrap; gap: 8px; }
+  .brand-logo { width: 38px; height: 38px; }
+  .brand-name { font-size: 18px; }
+  .top-actions { width: 100%; justify-content: space-between; }
+  .top-actions .btn { flex: 1 1 0; min-width: 0; padding: 6px 4px; font-size: 11px; }
+  .top-actions .ico { width: 18px; height: 18px; }
+  .money .value { font-size: 15px; }
+}
