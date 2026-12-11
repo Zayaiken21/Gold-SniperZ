@@ -794,3 +794,33 @@ a.btn { text-decoration: none; }
   .top-actions .ico { width: 18px; height: 18px; }
   .money .value { font-size: 15px; }
 }
+
+/* ===================================================================
+   One layout for every device: a centred column in the mockup's
+   order (header, status, watchlist, globe, strategy, account, ticket,
+   positions, activity). Wide screens put the three side panels in a row.
+   =================================================================== */
+.topbar, .status-strip, .banner { max-width: 980px; width: 100%; margin-left: auto; margin-right: auto; }
+.layout {
+  display: flex !important; flex-direction: column; gap: 12px;
+  grid-template-columns: none !important;
+  max-width: 980px; width: 100%; margin: 0 auto; padding: 0 14px 18px; box-sizing: border-box;
+}
+.layout > * { min-width: 0; width: 100%; }
+.layout .watch { order: 1; }
+.layout .center { order: 2; }
+.layout .right { order: 3; display: grid !important; grid-template-columns: 1fr; gap: 12px; }
+.layout .bottom { order: 4; grid-column: auto; min-height: 0; height: auto; display: block; }
+
+.watch-list {
+  display: grid !important; grid-auto-flow: column; grid-auto-columns: minmax(170px, 1fr);
+  gap: 10px; overflow-x: auto; scroll-snap-type: x proximity; padding-bottom: 4px;
+}
+.watch-row { scroll-snap-align: start; }
+.globe-wrap { height: min(520px, 78vw); }
+
+@media (min-width: 760px) {
+  .layout .right { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .layout .ticket-panel[hidden] { display: none; }
+}
+.tabs { flex-wrap: wrap; }
