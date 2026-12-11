@@ -349,9 +349,20 @@ class MT5Adapter:
             return mt5.ORDER_FILLING_FOK
         return mt5.ORDER_FILLING_RETURN
 
+    RETCODE_INVALID_FILL = 10030
+
     def _send(self, request: dict) -> dict:
         mt5 = self._mt5
         check = mt5.order_check(request)
+        # The broker can refuse a fill mode its symbol info claims to support. Try the others in turn.
+        if check is not None and check.retcode == self.RETCODE_INVALID_FILL:
+            for mode in (mt5.ORDER_FILLING_IOC, mt5.ORDER_FILLING_FOK, mt5.ORDER_FILLING_RETURN):
+                if mode == request.get("type_filling"):
+                    continue
+                request = {**request, "type_filling": mode}
+                check = mt5.order_check(request)
+                if check is not None and check.retcode in (0, RETCODE_DONE):
+                    break
         if check is None or check.retcode not in (0, RETCODE_DONE):
             comment = getattr(check, "comment", None) if check is not None else mt5.last_error()
             return {"accepted": False, "retcode": getattr(check, "retcode", None), "comment": comment,
