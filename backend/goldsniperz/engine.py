@@ -24,7 +24,8 @@ from .audit import AuditLog
 from .risk import LotSizing, RiskLimits, lot_on_step, reward_to_risk, size_position
 from .chart_bridge import ChartBridge
 from .nytime import ny_clock, ny_datetime
-from .scalp import narrate, scalp_setup
+from .scalp import chart_levels_for, chart_timeframe, focus_timeframe, narrate, scalp_setup
+from .manage import plan_stop
 from .smc import read_timeframes
 from .strategy import ALL_CONDITIONS, DEFAULT_ENABLED, Signal, evaluate, session_flags
 
@@ -46,6 +47,8 @@ from .verification import TradeContext, run_checks, summarise
 LIVE_PHRASE = "I AUTHORIZE LIVE TRADING"
 RESUME_PHRASE = "RESUME ENTRIES"
 EXISTING_POSITION_POLICY = "HOLD"
+CHART_STALE_SECONDS = 15   # the EA reports every 2 seconds; longer silence means the chart is stale
+CHART_SWITCH_GAP = 20      # seconds before the agent re-sends a timeframe switch that has not taken effect
 
 
 def _stats(pnls: list[float]) -> dict:
@@ -133,6 +136,12 @@ class Engine:
         self.scanner_last = 0
         self.last_setup_key = None
         self.last_scalp = None  # last scalp read, used for the live narration
+        self.trade_risk: dict[int, tuple[float, float]] = {}   # ticket -> (entry, initial stop), for stop management
+        self.stop_suggestion: dict[int, dict] = {}              # LIVE: suggested stop moves waiting for a click
+        self.chart_focus_tf = "M15"   # the timeframe the MT5 chart should show right now
+        self.chart_cmd_tf = None      # the timeframe of the last switch command we sent
+        self.chart_switch_last = 0.0
+        self.chart_fix_last = 0.0
         self._events: deque = deque(maxlen=1000)
         self._seq = 0
         self._last_status = None
@@ -289,12 +298,17 @@ class Engine:
     def scanner_tick(self) -> None:
         """Background scan. Alerts on each new ready setup; places a PAPER trade only when PAPER
         auto-trading is on and the mode is PAPER. Never sends a live order."""
+        try:
+            self.manage_positions()
+        except Exception as exc:  # stop management never stops scanning or trading
+            self.emit("trade", f"Stop management error: {exc}", phase="IDLE", level="error")
         if not self.scanner_on:
             return
         now = self._now()
         if self.chart_markup and now - self.chart_last >= 5:
             self.chart_last = now
             self.scalp(self.scanner_symbol, quiet=True)   # keeps the MT5 drawings and text live
+            self.chart_watchdog()
         if now - self.scanner_last < self.scanner_interval:
             return
         self.scanner_last = now
@@ -319,6 +333,117 @@ class Engine:
         self.last_block = None
         if self.mode == cfg.PAPER:
             self.execute(req, key=AuditLog.new_op_id())
+
+    def _chart_focus(self, symbol: str, result: dict) -> str:
+        """Pick the timeframe the chart should show for what the agent is watching, and switch to it.
+        A switch is sent at most once every 20 seconds, so the chart does not flicker."""
+        focus = focus_timeframe(result.get("setup"))
+        self.chart_focus_tf = focus
+        status = self.chart.read_status() or {}
+        if chart_timeframe(status.get("chart_period")) == focus and status.get("chart_symbol") == symbol:
+            return focus
+        if self.chart_cmd_tf == focus and self._now() - self.chart_switch_last < CHART_SWITCH_GAP:
+            return focus
+        self._switch_chart(symbol, focus, f"Chart moved to {focus} for the {result.get('setup') or 'M15 watch'}")
+        return focus
+
+    def _switch_chart(self, symbol: str, tf: str, reason: str) -> None:
+        self.chart_switch_last = self._now()
+        self.chart_cmd_tf = tf
+        self._chart_write(lambda: self.chart.switch(symbol, tf))
+        self.emit("chart", reason, phase="IDLE")
+
+    def chart_watchdog(self) -> None:
+        """Nothing on the chart may go stale. If the EA stops reporting, it says so. If the chart is on the
+        wrong pair or timeframe, the agent sends the right switch again and says what it fixed."""
+        if not self.chart_markup:
+            return
+        status = self.chart.read_status()
+        now = self._now()
+        if status is None or float(status.get("age_seconds", 999)) > CHART_STALE_SECONDS:
+            if now - self.chart_fix_last >= 60:
+                self.chart_fix_last = now
+                self.emit("chart", "MT5 chart has not reported for over 15 seconds. Check that GoldSniperZ_Chart "
+                                   "is attached and the terminal is open. The agent keeps retrying.",
+                          phase="IDLE", level="warning")
+            return
+        wanted = self.chart_focus_tf
+        if status.get("chart_symbol") == self.scanner_symbol and chart_timeframe(status.get("chart_period")) == wanted:
+            return
+        if self.chart_cmd_tf == wanted and now - self.chart_switch_last < CHART_SWITCH_GAP:
+            return   # a switch is already on its way
+        self._switch_chart(self.scanner_symbol, wanted,
+                           f"Chart was out of date ({status.get('chart_symbol')} {status.get('chart_period')}); "
+                           f"re-sent {self.scanner_symbol} {wanted}")
+
+    def manage_positions(self) -> None:
+        """Move stops on GoldSniperZ trades as they go into profit. Demo (PAPER) stops move automatically.
+        LIVE stops are only suggested; each one needs your click (move_stop)."""
+        with self._lock:
+            if not self.adapter.connected:
+                return
+            for pos in self.adapter.positions():
+                ticket = pos["ticket"]
+                if pos["magic"] != self.adapter.magic or ticket not in self.trade_risk:
+                    continue
+                entry, initial = self.trade_risk[ticket]
+                quote = self.adapter.quote(pos["symbol"])
+                m5 = self.adapter.candles(pos["symbol"], "M5", 80)
+                if quote is None or not m5:
+                    continue
+                price = quote.bid if pos["side"] == "BUY" else quote.ask
+                plan = plan_stop(pos["side"], entry, initial, pos["sl"], price, m5)
+                if not plan["changed"]:
+                    self.stop_suggestion.pop(ticket, None)
+                    continue
+                if self.mode == cfg.PAPER and self.adapter.is_demo():
+                    res = self.adapter.modify_stop(ticket, pos["symbol"], plan["stop"], pos["tp"])
+                    if res.get("accepted"):
+                        self.audit.record("stop_moved", op_id=AuditLog.new_op_id(), symbol=pos["symbol"],
+                                          ticket=ticket, mode="PAPER", result="moved", payload=plan)
+                        self.emit("trade", f"Stop moved to {plan['stop']} on ticket {ticket}: {plan['note']}",
+                                  phase="MONITORING")
+                    else:
+                        self.emit("trade", f"Stop move refused on ticket {ticket}: {res.get('comment')}",
+                                  phase="IDLE", level="warning")
+                else:
+                    previous = self.stop_suggestion.get(ticket)
+                    self.stop_suggestion[ticket] = plan
+                    if previous is None or previous.get("stop") != plan["stop"]:
+                        self.emit("trade", f"Suggested stop for ticket {ticket}: {plan['stop']} ({plan['note']}). "
+                                           "Click Move stop to apply.", phase="MONITORING")
+
+    def move_stop(self, ticket: int, stop: float, key: str) -> dict:
+        """Apply a stop move the user clicked. It can tighten a stop, never loosen one."""
+        with self._lock:
+            stored = self.audit.get_response("stop", key)
+            if stored is not None:
+                return {**stored, "replayed": True}
+            op_id = AuditLog.new_op_id()
+            if not self.adapter.connected:
+                return self._reject("MT5 disconnected; cannot move the stop.", op_id=op_id)
+            pos = self.adapter.position_by_ticket(ticket)
+            if pos is None or pos["magic"] != self.adapter.magic or ticket not in self.trade_risk:
+                return self._reject("That is not an open GoldSniperZ position.", op_id=op_id)
+            quote = self.adapter.quote(pos["symbol"])
+            if quote is None:
+                return self._reject("No live quote; cannot check the stop.", op_id=op_id)
+            price = quote.bid if pos["side"] == "BUY" else quote.ask
+            sign = 1 if pos["side"] == "BUY" else -1
+            if sign * (price - stop) <= 0:
+                return self._reject("The stop must sit on the losing side of the current price.", op_id=op_id)
+            if sign * (stop - pos["sl"]) <= 0:
+                return self._reject("A stop can only move toward profit, not away from it.", op_id=op_id)
+            res = self.adapter.modify_stop(ticket, pos["symbol"], stop, pos["tp"])
+            if not res.get("accepted"):
+                return self._reject(f"Broker refused the stop move: {res.get('comment')}", op_id=op_id)
+            self.stop_suggestion.pop(ticket, None)
+            response = {"status": "STOP_MOVED", "ticket": ticket, "stop": stop, "op_id": op_id}
+            self.audit.record("stop_moved", op_id=op_id, symbol=pos["symbol"], ticket=ticket,
+                              mode=self.mode, result="moved", payload=response)
+            self.audit.store_response("stop", key, response)
+            self.emit("trade", f"Stop moved to {stop} on ticket {ticket}", phase="MONITORING", data=response)
+            return response
 
     def narration(self) -> dict:
         """What the agent sees right now, in plain English. Read-only."""
@@ -371,9 +496,14 @@ class Engine:
             self.last_scalp = result
             if self.chart_markup:
                 # The time stamp shows when the words were last made, so stale text is easy to spot.
-                story = f"Updated {ny_clock(self._now())} ET. " + \
-                        " ".join(narrate(result, True, self.mode, True)["lines"])
-                self._chart_write(lambda: self.chart.markup(symbol, result.get("levels", {}), True, text=story))
+                tf = self._chart_focus(symbol, result)
+                levels = chart_levels_for(series[tf])
+                regime = result.get("regime") or {}
+                regime_text = (f" M15 is {regime.get('kind', 'unknown').lower()} "
+                               f"(efficiency {regime.get('efficiency')})." if regime else "")
+                story = (f"Drawn on the {tf} chart. Updated {ny_clock(self._now())} ET.{regime_text} " +
+                         " ".join(narrate(result, True, self.mode, True)["lines"]))
+                self._chart_write(lambda: self.chart.markup(symbol, levels, True, text=story, timeframe=tf))
             if not quiet:
                 self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
                           data={"valid": result["valid"], "direction": result["direction"]})
@@ -671,6 +801,7 @@ class Engine:
             self.phase = "IDLE"
             return response
 
+        self.trade_risk[position["ticket"]] = (position["price_open"], ctx.stop)
         response = {"status": "OPENED_CONFIRMED", "op_id": op_id, "ticket": position["ticket"],
                     "symbol": req.symbol, "side": req.side, "volume": position["volume"],
                     "entry": position["price_open"], "stop_loss": position["sl"],
@@ -901,6 +1032,10 @@ class Engine:
     def positions(self) -> dict:
         live = self.adapter.positions() if self.adapter.connected else []
         paper = [dict(p, mode="PAPER") for p in self.audit.paper_open_positions()]
+        for p in live:
+            sug = self.stop_suggestion.get(p["ticket"])
+            if sug:
+                p["suggested_stop"] = sug["stop"]
         return {"live": live, "paper": paper, "live_available": self.adapter.connected}
 
     def orders(self) -> list[dict]:

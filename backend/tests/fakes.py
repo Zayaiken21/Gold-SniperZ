@@ -126,6 +126,14 @@ class FakeAdapter:
         return {"accepted": True, "retcode": 10009, "comment": "Done", "price": self.bid,
                 "volume": volume, "order": ticket, "stage": "order_send"}
 
+    def modify_stop(self, ticket, symbol, sl, tp):
+        self.modify_calls = getattr(self, "modify_calls", []) + [{"ticket": ticket, "sl": sl}]
+        pos = self.position_by_ticket(ticket)
+        if pos is None:
+            return {"accepted": False, "comment": "no position"}
+        pos["sl"] = sl
+        return {"accepted": True, "retcode": 10009, "comment": "Done", "stage": "order_send"}
+
     def find_opened_position(self, order_ticket, symbol):
         for p in self.open_positions:
             if p["ticket"] == order_ticket:

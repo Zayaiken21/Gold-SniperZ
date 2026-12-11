@@ -29,6 +29,11 @@ RANGE_BARS = 14             # bars used for the average M5 range
 TOUCH_RANGES = 1.5          # a stop within this many average M5 ranges of a swing counts as sitting on it
 SCORE_RR = 2.0              # soft confluence: reward:risk of at least this
 SWEEP_LOOKBACK = 8
+REGIME_BARS = 12            # M15 bars used to judge trend versus sideways
+SIDEWAYS_EFFICIENCY = 0.30  # below this, M15 is chopping sideways: pullbacks and retests are not traded
+BREAKOUT_WINDOW = 24        # M5 bars in which the strong break must have happened
+BREAKOUT_STRONG_RANGE = 0.5 # the break must close this many average M5 ranges beyond the level
+CHART_TIMEFRAMES = ("M1", "M5", "M15", "H1")
 TF_ORDER = ("H1", "M15", "M5", "M1")
 
 
@@ -200,11 +205,111 @@ def _confirmation(series: dict[str, list[Candle]], reads: dict, bias: str, sweep
     return None
 
 
+def m15_regime(m15: list[Candle], n: int = REGIME_BARS) -> dict:
+    """Kaufman efficiency over the last n M15 closes: near 1.0 is a straight move, near 0 is chop.
+    Sideways M15 means pullbacks and breakout retests are not traded. Range edges still are."""
+    if len(m15) < n + 1:
+        return {"kind": "UNKNOWN", "efficiency": None}
+    closes = [c.close for c in m15[-(n + 1):]]
+    path = sum(abs(closes[i] - closes[i - 1]) for i in range(1, len(closes)))
+    if path <= TOLERANCE:
+        return {"kind": "SIDEWAYS", "efficiency": 0.0}
+    eff = abs(closes[-1] - closes[0]) / path
+    return {"kind": "SIDEWAYS" if eff < SIDEWAYS_EFFICIENCY else "TREND", "efficiency": round(eff, 2)}
+
+
+def _retest_at(m5: list[Candle], level, bias: str, strong: float, band: float) -> dict | None:
+    """Does this one swing level show a strong break, a return to it, and a resumption? Read-only."""
+    up = bias == "BUY"
+    if up:
+        broke = [i for i in range(level.index + 1, len(m5)) if m5[i].close >= level.price + strong]
+    else:
+        broke = [i for i in range(level.index + 1, len(m5)) if m5[i].close <= level.price - strong]
+    if not broke or broke[0] < len(m5) - BREAKOUT_WINDOW or broke[0] + 1 >= len(m5):
+        return None
+    span = range(broke[0] + 1, len(m5))
+    if up:
+        retest_bar = min(span, key=lambda i: m5[i].low)
+        retest_low = m5[retest_bar].low
+        if retest_low > level.price + band or m5[-1].close < level.price:
+            return None   # never came back to the level, or closed back below it
+        push = max(m5[i].high for i in range(broke[0], retest_bar))
+        resumed = retest_bar < len(m5) - 1 and m5[-1].close > push
+        stop = min(level.price, retest_low)
+        detail = f"broke {level.price:.5f} by a clear margin, came back to {retest_low:.5f} and held above"
+        resume = (f"M5 closed back above the push high {push:.5f}" if resumed
+                  else "M5 has not closed back above the push high yet")
+    else:
+        retest_bar = max(span, key=lambda i: m5[i].high)
+        retest_high = m5[retest_bar].high
+        if retest_high < level.price - band or m5[-1].close > level.price:
+            return None
+        push = min(m5[i].low for i in range(broke[0], retest_bar))
+        resumed = retest_bar < len(m5) - 1 and m5[-1].close < push
+        stop = max(level.price, retest_high)
+        detail = f"broke {level.price:.5f} by a clear margin, came back to {retest_high:.5f} and held below"
+        resume = (f"M5 closed back below the push low {push:.5f}" if resumed
+                  else "M5 has not closed back below the push low yet")
+    if not resumed:
+        return None
+    return {"stop": stop, "level": level.price, "detail": detail, "resume": resume}
+
+
+def breakout_retest(m5: list[Candle], bias: str) -> dict | None:
+    """Strong break of a swing level, a pullback back to it, then M5 resumes. Every swing in the window is
+    tried from the latest back, so the first level with a full break, return and resumption is used."""
+    if len(m5) < 20:
+        return None
+    avg = _avg_range(m5)
+    if avg <= TOLERANCE:
+        return None
+    band = TOUCH_RANGES * avg
+    strong = BREAKOUT_STRONG_RANGE * avg
+    want = "high" if bias == "BUY" else "low"
+    for level in reversed([x for x in swing_points(m5) if x.kind == want]):
+        hit = _retest_at(m5, level, bias, strong, band)
+        if hit is not None:
+            return hit
+    return None
+
+
+def focus_timeframe(setup: str | None) -> str:
+    """The chart timeframe for what the agent is watching: a sweep or level reaction uses its own timeframe
+    (SWEEP_M5 becomes M5, LEVEL_M1 becomes M1), pullbacks and breakout retests use M5, and M15 while only watching."""
+    if not setup:
+        return "M15"
+    if setup.startswith(("SWEEP_", "LEVEL_")):
+        return setup.split("_", 1)[1]
+    return "M5"
+
+
+def chart_timeframe(period: str | None) -> str:
+    """The timeframe the MT5 chart is on, from the EA's report (PERIOD_M5 becomes M5). Anything else is M15."""
+    if not period:
+        return "M15"
+    tf = period.replace("PERIOD_", "").strip().upper()
+    return tf if tf in CHART_TIMEFRAMES else "M15"
+
+
+def chart_levels_for(candles: list[Candle]) -> dict:
+    """Red, yellow and green lines for the timeframe the chart is on: latest swing high, the midpoint,
+    and latest swing low. Uses the same definition as the M15 zone, so the lines match the rule."""
+    swings = swing_points(candles)
+    highs = [s for s in swings if s.kind == "high"]
+    lows = [s for s in swings if s.kind == "low"]
+    if not highs or not lows:
+        return {}
+    high, low = highs[-1].price, lows[-1].price
+    return {"swing_high": high, "equilibrium": (high + low) / 2, "swing_low": low}
+
+
 def _label(setup: str) -> str:
     if setup.startswith("SWEEP_"):
         return f"Sweep on {setup[6:]}"
     if setup.startswith("LEVEL_"):
         return f"Level reaction on {setup[6:]}"
+    if setup == "BREAKOUT_RETEST":
+        return "Breakout retest"
     return "Pullback"
 
 
@@ -227,6 +332,8 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
         return _result(False, "H1 trend opposes the M15 direction", conds)
 
     m15, m5, m1 = series["M15"], series["M5"], series["M1"]
+    regime = m15_regime(m15)
+    trending = regime["kind"] != "SIDEWAYS"
     sweep = _find_sweep(m15, bias, "M15", sweep_lookback) or _find_sweep(m5, bias, "M5", sweep_lookback)
     entry = stop = setup = None
     shift_word = "up" if bias == "BUY" else "down"
@@ -239,13 +346,20 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
             conds.append(_cond("Entry trigger", True,
                                f"Liquidity trap: swept {sweep['level']:.5f} on {sweep['tf']}, "
                                f"{confirm_tf} structure shifted {shift_word}"))
-    if setup is None:
+    if setup is None and trending:
         pb = pullback_setup(m5, bias)
         if pb is not None:
             entry = m5[-1].close
             stop = pb["stop"]
             setup = "PULLBACK"
             conds.append(_cond("Entry trigger", True, f"5-minute pullback: {pb['detail']}; {pb['resume']}"))
+    if setup is None and trending:
+        br = breakout_retest(m5, bias)
+        if br is not None:
+            entry = m5[-1].close
+            stop = br["stop"]
+            setup = "BREAKOUT_RETEST"
+            conds.append(_cond("Entry trigger", True, f"Breakout retest: {br['detail']}; {br['resume']}"))
     if setup is None:
         lvl = _level_reaction(series, reads, bias)
         # A level reaction only trades with the 5-minute trend. Against it, price is simply bouncing in a move that is ending.
@@ -264,8 +378,10 @@ def _scalp_rule(series: dict[str, list[Candle]], min_reward_risk: float = 1.5,
             conds.append(_cond("Entry trigger", False,
                                f"Swept {sweep['level']:.5f} on {sweep['tf']}; waiting for M5 or M1 to shift {shift_word}"))
             return _result(False, "No structure shift after the sweep", conds)
+        note = "" if trending else " M15 is sideways, so pullbacks and breakout retests are not traded; only range edges are."
         conds.append(_cond("Entry trigger", False,
-                           "No sweep, 5-minute pullback or reaction at a support or resistance level yet"))
+                           "No sweep, 5-minute pullback, breakout retest or reaction at a support or resistance level yet."
+                           + note))
         return _result(False, "No trigger yet: no sweep, pullback or level reaction", conds)
 
     # The stop goes a small buffer beyond the extreme, so ordinary noise does not take it out.
@@ -342,6 +458,7 @@ def market_context(series: dict[str, list[Candle]]) -> dict:
 
 def scalp_setup(series: dict[str, list[Candle]], min_reward_risk: float = 1.5, sweep_lookback: int = 8) -> dict:
     result = _scalp_rule(series, min_reward_risk, sweep_lookback)
+    result["regime"] = m15_regime(series["M15"]) if series.get("M15") else None
     result["context"] = market_context(series)
     result["levels"] = chart_levels(series, result)
     return result

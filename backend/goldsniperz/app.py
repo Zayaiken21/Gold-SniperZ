@@ -315,6 +315,15 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
         key = idem_key(idempotency_key)
         return engine.close(body.ticket, body.volume, key, body.deviation_points)
 
+    class StopBody(BaseModel):
+        ticket: int
+        stop: float
+
+    @app.post("/api/trades/stop", dependencies=[Depends(write_guard)])
+    def move_stop(body: StopBody, idempotency_key: str | None = Header(default=None, alias="Idempotency-Key")):
+        key = idem_key(idempotency_key)
+        return engine.move_stop(body.ticket, body.stop, key)
+
     @app.post("/api/test-trade", dependencies=[Depends(write_guard)])
     def test_trade():
         return engine.test_trade()

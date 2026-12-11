@@ -329,6 +329,13 @@ class MT5Adapter:
         }
         return self._send(request)
 
+    def modify_stop(self, ticket: int, symbol: str, sl: float, tp: float) -> dict:
+        """Move the stop-loss (keeping the take-profit) of a position this agent opened."""
+        mt5 = self._mt5
+        request = {"action": mt5.TRADE_ACTION_SLTP, "position": ticket, "symbol": symbol,
+                   "sl": sl, "tp": tp, "magic": self._magic}
+        return self._send(request)
+
     def _send(self, request: dict) -> dict:
         mt5 = self._mt5
         check = mt5.order_check(request)

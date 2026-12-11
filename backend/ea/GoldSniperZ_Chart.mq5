@@ -274,6 +274,7 @@ void WriteStatus()
    if(h == INVALID_HANDLE)
       return;
    FileWriteString(h, "chart_symbol=" + _Symbol + "\n");
+   FileWriteString(h, "chart_period=" + StringSubstr(EnumToString(_Period), 7) + "\n");
    FileWriteString(h, "last_id=" + g_last_status_id + "\n");
    FileWriteString(h, "last_action=" + g_last_status_action + "\n");
    FileWriteString(h, "result=" + g_last_status_result + "\n");

@@ -510,11 +510,25 @@ async function refreshPositions() {
         el("div", { class: "muted" }, `#${r.ticket} · ${r.volume} lots · open ${fmt(r.price_open, 5)}`),
         el("div", { class: "muted" }, `SL ${r.sl ?? "—"} · TP ${r.tp ?? "—"}`),
         el("div", {}, r.profit === null || r.profit === undefined ? "P/L: paper, see History" : `P/L ${fmt(r.profit)}`),
-        el("button", { class: "btn btn-small", type: "button", onclick: () => closePosition(r) }, "Close position")));
+        el("button", { class: "btn btn-small", type: "button", onclick: () => closePosition(r) }, "Close position"),
+        ...(r.suggested_stop ? [el("button", { class: "btn btn-small", type: "button",
+          onclick: () => moveStop(r) }, `Move stop to ${r.suggested_stop}`)] : [])));
     }
     $("risk-exposure").textContent = `${fmt(lots, 2)} lots open`;
     globe.setMonitoring(rows.length > 0, state.status ? state.status.mode : "LIVE");
   } catch (err) { /* keep last view */ }
+}
+
+async function moveStop(row) {
+  if (!confirm(`Move the stop on ${row.side} ${row.symbol} ticket ${row.ticket} to ${row.suggested_stop}?`)) return;
+  try {
+    const res = await api("/api/trades/stop", { method: "POST", body: { ticket: row.ticket, stop: row.suggested_stop },
+      idempotency: crypto.randomUUID() });
+    toast(`${res.status}${res.reason ? ": " + res.reason : ""}`, res.status === "STOP_MOVED" ? "info" : "warning");
+    refreshPositions();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 }
 
 async function closePosition(row) {
