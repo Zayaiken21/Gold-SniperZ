@@ -230,16 +230,15 @@ void OnTimer()
             string action = Get(keys, vals, count, "action");
             string symbol = Get(keys, vals, count, "symbol");
             string tf     = Get(keys, vals, count, "timeframe");
-            bool elsewhere = (symbol != "" && symbol != _Symbol);
-
-            if(action == "switch" && elsewhere)
+            // A switch is needed when the pair OR the timeframe differs from what the chart shows.
+            if(NeedsSwitch(symbol, tf))
             {
-               SwitchChart(symbol, tf);            // this restarts the EA on the new pair; the new copy finishes
-               return;
-            }
-            if((action == "markup" || action == "clear") && elsewhere)
-            {
-               SwitchChart(symbol, tf);            // the new copy reads this same command and draws it
+               // Mark the command done first, so a failed switch is not retried on every poll.
+               // The restarted EA draws the setup from the next command, a few seconds later.
+               GlobalVariableSet(LastIdName(), key);
+               g_last_status_id = id;
+               g_last_status_action = action;
+               SwitchChart(symbol, tf);
                return;
             }
             if(action == "markup")
@@ -291,6 +290,13 @@ ENUM_TIMEFRAMES ParseTimeframe(string tf)
    if(tf == "H1")  return(PERIOD_H1);
    if(tf == "H4")  return(PERIOD_H4);
    return(PERIOD_M15);
+}
+
+bool NeedsSwitch(string symbol, string tf)
+{
+   if(symbol == "")
+      return false;
+   return (symbol != _Symbol || ParseTimeframe(tf) != _Period);
 }
 
 //+------------------------------------------------------------------+
