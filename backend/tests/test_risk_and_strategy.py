@@ -146,3 +146,13 @@ def test_on_screen_time_is_new_york_time():
     from zoneinfo import ZoneInfo
     ts = int(datetime(2026, 12, 10, 18, 5, 9, tzinfo=ZoneInfo("America/New_York")).timestamp())
     assert ny_clock(ts) == "18:05:09"
+
+
+def test_risk_per_trade_is_set_separately_for_demo_and_live():
+    from goldsniperz.risk import RiskLimits
+    limits = RiskLimits()
+    limits.update({"risk_live_pct": 1.0})
+    assert limits.risk_for("LIVE") == 1.0
+    assert limits.risk_for("PAPER") == 0.5
+    limits.update({"risk_paper_pct": 2.0})
+    assert limits.risk_for("PAPER") == 2.0

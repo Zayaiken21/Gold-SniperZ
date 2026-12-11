@@ -96,6 +96,9 @@ globe.setPhase("DISCONNECTED");
 // ------------------------------------------------------------------- header
 function renderHeader(s) {
   $("max-open-wrap").hidden = s.mode === "ANALYSIS_ONLY";
+  $("risk-wrap").hidden = s.mode === "ANALYSIS_ONLY";
+  state.mode = s.mode;
+  if (s.mode !== "ANALYSIS_ONLY") loadRiskPerTrade().catch(() => {});
   $("test-trade-wrap").hidden = s.mode !== "PAPER";   // test trades are demo only
   $("ticket-panel").hidden = s.mode !== "LIVE";
   const conn = s.connection;
@@ -288,6 +291,26 @@ async function loadMaxOpen() {
   const limits = await api("/api/risk/limits");
   $("max-open").value = String(limits.max_open_positions);
 }
+
+// Risk per trade: a separate value for demo (PAPER) and live. The control shows and
+// changes the value for the mode the agent is currently in.
+async function loadRiskPerTrade() {
+  const limits = await api("/api/risk/limits");
+  const key = state.mode === "LIVE" ? "risk_live_pct" : "risk_paper_pct";
+  $("risk-per-trade").value = String(limits[key]);
+}
+
+$("risk-per-trade").addEventListener("change", async (e) => {
+  const pct = Number(e.target.value);
+  const key = state.mode === "LIVE" ? "risk_live_pct" : "risk_paper_pct";
+  try {
+    await api("/api/risk/limits", { method: "PUT", body: { updates: { [key]: pct } } });
+    toast(`${state.mode === "LIVE" ? "Live" : "Demo"} risk per trade set to ${pct}%`, "info");
+  } catch (err) {
+    toast(err.message, "error");
+    loadRiskPerTrade().catch(() => {});
+  }
+});
 
 $("max-open").addEventListener("change", async (e) => {
   const n = Number(e.target.value);

@@ -12,7 +12,9 @@ from dataclasses import asdict, dataclass, fields
 
 @dataclass
 class RiskLimits:
-    max_risk_per_trade_pct: float = 0.5
+    max_risk_per_trade_pct: float = 0.5  # kept for older settings; the per-mode values below are used
+    risk_paper_pct: float = 0.5          # risk per trade on the demo (PAPER) account
+    risk_live_pct: float = 0.5           # risk per trade on the live account
     max_daily_loss_pct: float = 2.0
     max_drawdown_pct: float = 10.0
     max_open_positions: int = 3
@@ -26,6 +28,8 @@ class RiskLimits:
 
     _BOUNDS = {
         "max_risk_per_trade_pct": (0.01, 5.0),
+        "risk_paper_pct": (0.01, 5.0),
+        "risk_live_pct": (0.01, 5.0),
         "max_daily_loss_pct": (0.1, 20.0),
         "max_drawdown_pct": (0.5, 50.0),
         "max_open_positions": (1, 20),
@@ -37,6 +41,10 @@ class RiskLimits:
         "min_margin_level_after_pct": (100.0, 10_000.0),
     }
     _SESSIONS = ("ASIAN", "LONDON", "NEW_YORK")
+
+    def risk_for(self, mode: str) -> float:
+        """Risk per trade (percent of equity) for the given mode."""
+        return self.risk_live_pct if mode == "LIVE" else self.risk_paper_pct
 
     def update(self, changes: dict) -> None:
         """Apply validated changes. Unknown keys and out-of-range values are rejected."""

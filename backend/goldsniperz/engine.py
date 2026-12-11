@@ -613,7 +613,7 @@ class Engine:
         entry = None
         if quote:
             entry = quote.ask if req.side == "BUY" else quote.bid
-        risk_pct = req.risk_pct if req.risk_pct is not None else self.limits.max_risk_per_trade_pct
+        risk_pct = req.risk_pct if req.risk_pct is not None else self.limits.risk_for(self.mode)
         equity = acct["equity"] if acct else 0.0
         currency = acct["currency"] if acct else ""
         if entry and spec and acct:

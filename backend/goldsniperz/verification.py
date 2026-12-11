@@ -207,13 +207,14 @@ def check_sizing(c: TradeContext):
 
 
 def check_risk_per_trade(c: TradeContext):
-    if c.risk_pct_requested > c.limits.max_risk_per_trade_pct:
-        return _fail(f"Requested risk {c.risk_pct_requested}% exceeds limit {c.limits.max_risk_per_trade_pct}%")
+    limit = c.limits.risk_for(c.mode)
+    if c.risk_pct_requested > limit:
+        return _fail(f"Requested risk {c.risk_pct_requested}% exceeds the {c.mode} limit {limit}%")
     if not c.sizing_ok or c.equity <= 0:
         return _fail("Risk cannot be computed")
     actual = c.risk_money / c.equity * 100.0
-    if actual > c.limits.max_risk_per_trade_pct + 1e-9:
-        return _fail(f"Actual risk {actual:.3f}% exceeds limit")
+    if actual > limit + 1e-9:
+        return _fail(f"Actual risk {actual:.3f}% exceeds the {c.mode} limit {limit}%")
     return _ok(f"Risk {actual:.3f}% of equity ({c.risk_money:.2f} {c.account_currency})")
 
 

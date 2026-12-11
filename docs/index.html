@@ -73,6 +73,12 @@
                 <option>6</option><option>8</option><option>10</option><option>15</option><option>20</option>
               </select>
             </label>
+            <label id="risk-wrap" class="max-open" hidden>Risk per trade
+              <select id="risk-per-trade" aria-label="Risk per trade, percent of equity">
+                <option value="0.25">0.25%</option><option value="0.5">0.5%</option><option value="1">1%</option>
+                <option value="1.5">1.5%</option><option value="2">2%</option><option value="3">3%</option><option value="5">5%</option>
+              </select>
+            </label>
             <button id="analyze-btn" class="btn btn-primary" type="button">Run analysis</button>
           </div>
           <div id="test-trade-wrap" class="test-trade" hidden>
@@ -153,7 +159,7 @@
       <p class="muted small">Live trading needs the operator flag on the server, a typed authorization, and an expiring window.</p>
       <div class="row">
         <button type="submit" class="btn btn-primary">Save and connect</button>
-        <button type="button" class="btn" onclick="this.closest('dialog').close()">Close</button>
+        <button type="button" class="btn" autofocus onclick="this.closest('dialog').close()">Close</button>
       </div>
     </form>
   </dialog>
