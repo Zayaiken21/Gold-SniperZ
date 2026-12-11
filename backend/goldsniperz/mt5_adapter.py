@@ -304,7 +304,7 @@ class MT5Adapter:
             "magic": self._magic,
             "comment": comment[:31],
             "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": mt5.ORDER_FILLING_IOC,
+            "type_filling": self._filling_mode(symbol),
         }
         return self._send(request)
 
@@ -325,7 +325,7 @@ class MT5Adapter:
             "magic": self._magic,
             "comment": "GoldSniperZ close",
             "type_time": mt5.ORDER_TIME_GTC,
-            "type_filling": mt5.ORDER_FILLING_IOC,
+            "type_filling": self._filling_mode(symbol),
         }
         return self._send(request)
 
@@ -335,6 +335,19 @@ class MT5Adapter:
         request = {"action": mt5.TRADE_ACTION_SLTP, "position": ticket, "symbol": symbol,
                    "sl": sl, "tp": tp, "magic": self._magic}
         return self._send(request)
+
+    def _filling_mode(self, symbol: str) -> int:
+        """Pick a fill mode the broker accepts for this symbol (IOC, then FOK, then RETURN)."""
+        mt5 = self._mt5
+        info = mt5.symbol_info(symbol)
+        mask = getattr(info, "filling_mode", None)
+        if mask is None:
+            return mt5.ORDER_FILLING_RETURN
+        if mask & 2:  # SYMBOL_FILLING_IOC
+            return mt5.ORDER_FILLING_IOC
+        if mask & 1:  # SYMBOL_FILLING_FOK
+            return mt5.ORDER_FILLING_FOK
+        return mt5.ORDER_FILLING_RETURN
 
     def _send(self, request: dict) -> dict:
         mt5 = self._mt5
