@@ -282,7 +282,7 @@ def test_confluences_are_counted_but_never_block(monkeypatch):
     assert res["score"] == sum(1 for c in res["confluences"] if c["met"])
 
 
-def test_pullback_needs_a_38_to_79_percent_retrace_and_a_structure_shift(monkeypatch):
+def test_pullback_needs_a_pullback_and_a_structure_shift_only(monkeypatch):
     from goldsniperz import scalp as scalp_mod
     m5 = bars_from(up_cycles(12, start=100, step=3), 300, wick=0.1)
     swings = scalp_mod.swing_points(m5)
@@ -305,7 +305,7 @@ def test_pullback_needs_a_38_to_79_percent_retrace_and_a_structure_shift(monkeyp
                                 top.price - 0.05 * impulse),
                          Candle(t + 300, top.price - 0.04 * impulse, top.price, top.price - 0.06 * impulse,
                                 top.price - 0.04 * impulse)]
-    assert scalp_mod.pullback_setup(m5_shallow, "BUY") is None
+    assert scalp_mod.pullback_setup(m5_shallow, "BUY") is not None   # no fixed retracement band any more
 
 
 def test_test_trade_is_paper_only(tmp_path):

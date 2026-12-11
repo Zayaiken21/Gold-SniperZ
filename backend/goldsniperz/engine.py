@@ -142,6 +142,8 @@ class Engine:
         self.chart_cmd_tf = None      # the timeframe of the last switch command we sent
         self.chart_switch_last = 0.0
         self.chart_fix_last = 0.0
+        self.chart_drawn_tf = None    # the timeframe last reported in the activity feed
+        self.chart_drawn_at = 0.0
         self._events: deque = deque(maxlen=1000)
         self._seq = 0
         self._last_status = None
@@ -347,6 +349,29 @@ class Engine:
         self._switch_chart(symbol, focus, f"Chart moved to {focus} for the {result.get('setup') or 'M15 watch'}")
         return focus
 
+    def _report_drawing(self, tf: str, levels: dict) -> None:
+        """Say in the activity feed what is drawn and on which timeframe. Repeats only on a change, or each minute."""
+        now = self._now()
+        if tf == self.chart_drawn_tf and now - self.chart_drawn_at < 60:
+            return
+        self.chart_drawn_tf, self.chart_drawn_at = tf, now
+
+        def price(key: str) -> str:
+            value = levels.get(key)
+            return f"{value:,.2f}" if value is not None else "n/a"
+        self.emit("chart", f"Drawing on the {tf} chart: red {price('swing_high')}, yellow {price('equilibrium')}, "
+                           f"green {price('swing_low')}. Updated {ny_clock(now)} ET.",
+                  data={"timeframe": tf, "levels": levels})
+
+    def _our_positions_open(self) -> bool:
+        """True while MT5 holds a position this agent opened. Never raises: a read failure is just 'no'."""
+        try:
+            if not self.adapter.connected:
+                return False
+            return any(p["magic"] == self.adapter.magic for p in self.adapter.positions())
+        except Exception:
+            return False
+
     def _switch_chart(self, symbol: str, tf: str, reason: str) -> None:
         self.chart_switch_last = self._now()
         self.chart_cmd_tf = tf
@@ -448,7 +473,8 @@ class Engine:
     def narration(self) -> dict:
         """What the agent sees right now, in plain English. Read-only."""
         with self._lock:
-            view = narrate(self.last_scalp, self.scanner_on, self.mode, connected=self.adapter.connected)
+            view = narrate(self.last_scalp, self.scanner_on, self.mode, connected=self.adapter.connected,
+                           focus=self.chart_focus_tf, trade_open=self._our_positions_open())
             if self.last_block and self.scanner_on:
                 view = {**view, "lines": view["lines"] + [f"Setup not taken: {self.last_block}"]}
             return view
@@ -498,12 +524,10 @@ class Engine:
                 # The time stamp shows when the words were last made, so stale text is easy to spot.
                 tf = self._chart_focus(symbol, result)
                 levels = chart_levels_for(series[tf])
-                regime = result.get("regime") or {}
-                regime_text = (f" M15 is {regime.get('kind', 'unknown').lower()} "
-                               f"(efficiency {regime.get('efficiency')})." if regime else "")
-                story = (f"Drawn on the {tf} chart. Updated {ny_clock(self._now())} ET.{regime_text} " +
-                         " ".join(narrate(result, True, self.mode, True)["lines"]))
+                view = narrate(result, True, self.mode, True, focus=tf, trade_open=self._our_positions_open())
+                story = f"Updated {ny_clock(self._now())} ET. " + " ".join(view["lines"])
                 self._chart_write(lambda: self.chart.markup(symbol, levels, True, text=story, timeframe=tf))
+                self._report_drawing(tf, levels)
             if not quiet:
                 self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
                           data={"valid": result["valid"], "direction": result["direction"]})

@@ -92,3 +92,67 @@ def test_chart_focus_follows_a_level_setup_to_its_timeframe(tmp_path):
     engine, _ = make_engine(tmp_path)
     assert engine._chart_focus("XAUUSD", {"setup": "LEVEL_M1"}) == "M1"
     assert engine.chart_cmd_tf == "M1"
+
+
+def _flat_then(closes):
+    return _bars([100.0] * 12 + closes)
+
+
+def test_narration_words_differ_per_timeframe_and_never_quote_a_fixed_retracement():
+    from goldsniperz.scalp import narrate
+    ctx = {"h1_trend": "UP", "m15_trend": "UP", "m5_trend": "DOWN", "price": 101.0,
+           "m15_last_low": 99.0, "m15_last_high": 103.0,
+           "tf_reads": {"M1": {"trend": "DOWN", "last_high": 101.5, "last_low": 100.2},
+                        "M5": {"trend": "DOWN", "last_high": 102.0, "last_low": 100.0},
+                        "M15": {"trend": "UP", "last_high": 103.0, "last_low": 99.0},
+                        "H1": {"trend": "UP", "last_high": 104.0, "last_low": 98.0}}}
+    result = {"context": ctx, "conditions": [], "direction": None, "levels": {}}
+    m1 = narrate(result, True, "PAPER", True, focus="M1")
+    m5 = narrate(result, True, "PAPER", True, focus="M5")
+    assert m1["lines"][0].startswith("Drawn on the M1 chart")
+    assert m5["lines"][0].startswith("Drawn on the M5 chart")
+    assert m1["lines"][1] != m5["lines"][1]
+    assert all("38%" not in line and "79%" not in line for line in m1["lines"] + m5["lines"])
+
+
+def test_an_open_trade_is_never_shown_as_observing():
+    from goldsniperz.scalp import narrate
+    result = {"context": {"tf_reads": {}}, "conditions": [], "direction": None, "levels": {}}
+    view = narrate(result, True, "PAPER", True, focus="M5", trade_open=True)
+    assert view["stage"] == "TRADING" and view["label"] == "TRADE OPEN"
+
+
+def test_continuation_trades_a_move_that_already_started():
+    from goldsniperz.scalp import continuation_setup
+    m5 = _flat_then([101.0, 102.5, 103.5, 104.2, 103.2, 104.0, 105.0, 105.8, 106.5, 107.0, 106.4, 107.4])
+    result = continuation_setup(m5, "BUY")
+    assert result is not None and result["stop"] < m5[-1].close
+
+
+def test_continuation_does_not_fire_when_price_has_lost_the_break():
+    from goldsniperz.scalp import continuation_setup
+    m5 = _flat_then([101.0, 102.5, 103.5, 104.2, 103.2, 102.0, 101.0, 100.5, 100.2, 100.1, 100.0, 99.9])
+    assert continuation_setup(m5, "BUY") is None
+
+
+def test_engine_reports_each_drawing_in_the_activity_feed(tmp_path):
+    from tests.fakes import long_setup_candles
+    from tests.test_engine_gates import make_engine
+    engine, adapter = make_engine(tmp_path)
+    base = long_setup_candles()
+    adapter.candle_map = {"M1": base["M15"], "M5": base["M15"], "M15": base["M15"], "H1": base["H4"]}
+    engine.chart_markup = True
+    engine.scanner_symbol = "XAUUSD"
+    engine.scalp("XAUUSD", quiet=True)
+    messages = [e["message"] for e in engine.events_since(0)]
+    assert any(m.startswith("Drawing on the") for m in messages), messages
+
+
+def test_sideways_m15_still_trades_range_edges_and_never_crashes():
+    from goldsniperz.scalp import scalp_setup
+    chop = _bars([100.0 + (0.4 if i % 2 else 0.0) for i in range(120)])
+    series = {"M1": chop, "M5": chop, "M15": chop, "H1": chop}
+    result = scalp_setup(series)
+    assert "valid" in result and "conditions" in result
+    edge = scalp_setup({**series}, min_reward_risk=1.0)
+    assert isinstance(edge, dict)
