@@ -114,7 +114,7 @@ def test_scanner_is_off_by_default_and_never_scans(tmp_path):
     from tests.test_engine_gates import make_engine
     engine, _ = make_engine(tmp_path)
     calls = []
-    engine.scalp = lambda symbol: calls.append(symbol) or _ready_scalp()
+    engine.scalp = lambda symbol, quiet=False: calls.append(symbol) or _ready_scalp()
     engine.scanner_tick()
     assert calls == []
     assert engine.scanner_status()["enabled"] is False
@@ -125,7 +125,7 @@ def test_paper_auto_trade_places_each_setup_once(tmp_path):
     from tests.test_engine_gates import make_engine
     engine, _ = make_engine(tmp_path)
     engine.scanner_set(enabled=True)
-    engine.scalp = lambda symbol: _ready_scalp()
+    engine.scalp = lambda symbol, quiet=False: _ready_scalp()
     engine.preview = lambda req, deviation=10: {"summary": {"can_execute": True, "failed": []}}
     orders = []
     engine.execute = lambda req, key, deviation=10: orders.append((req.side, req.stop_loss, req.take_profit)) or {}
@@ -139,7 +139,7 @@ def test_setup_blocked_by_verification_is_not_traded_and_says_why(tmp_path):
     from tests.test_engine_gates import make_engine
     engine, _ = make_engine(tmp_path)
     engine.scanner_set(enabled=True)
-    engine.scalp = lambda symbol: _ready_scalp()
+    engine.scalp = lambda symbol, quiet=False: _ready_scalp()
     engine.preview = lambda req, deviation=10: {"summary": {"can_execute": False, "failed": [
         {"reason": "Spread 80 points exceeds limit 60"}]}}
     orders = []
@@ -155,7 +155,7 @@ def test_live_mode_never_places_an_order_automatically(tmp_path):
     engine, adapter = make_engine(tmp_path)
     engine.scanner_set(enabled=True)
     engine.mode = cfg.LIVE
-    engine.scalp = lambda symbol: _ready_scalp()
+    engine.scalp = lambda symbol, quiet=False: _ready_scalp()
     engine.scanner_tick()
     assert adapter.send_calls == []
 
@@ -167,7 +167,7 @@ def test_valid_scalp_setup_opens_a_paper_trade_through_the_checks(tmp_path):
     engine.scanner_set(enabled=True)
     ready = _ready_scalp()
     ready["scalp"]["target"], ready["scalp"]["reward_risk"] = 136.0, 1.63  # meets the 1.5 minimum
-    engine.scalp = lambda symbol: ready
+    engine.scalp = lambda symbol, quiet=False: ready
     engine.scanner_tick()
     assert engine.adapter.send_calls, "expected a demo order to be sent through the checks"
 

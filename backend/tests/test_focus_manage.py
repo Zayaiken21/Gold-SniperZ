@@ -156,3 +156,11 @@ def test_sideways_m15_still_trades_range_edges_and_never_crashes():
     assert "valid" in result and "conditions" in result
     edge = scalp_setup({**series}, min_reward_risk=1.0)
     assert isinstance(edge, dict)
+
+
+def test_spike_detector_flags_a_large_last_bar_only():
+    from goldsniperz import engine as eng
+    flat = _bars([100.0 + (i % 2) * 0.1 for i in range(25)])
+    assert eng._is_spike(flat) is False
+    big = flat[:-1] + [type(flat[-1])(flat[-1].time, 100.0, 110.0, 99.0, 109.0)]
+    assert eng._is_spike(big) is True

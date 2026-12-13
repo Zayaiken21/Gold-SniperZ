@@ -103,6 +103,16 @@ class TradeRequest:
         self.source = source
 
 
+def _is_spike(m1: list) -> bool:
+    """True when the newest 1-minute bar is much larger than the bars before it."""
+    if len(m1) < 22:
+        return False
+    ranges = [b.high - b.low for b in m1[-21:-1]]
+    avg = sum(ranges) / len(ranges)
+    last = m1[-1].high - m1[-1].low
+    return avg > 0 and last > 2.5 * avg
+
+
 class Engine:
     def __init__(self, settings: cfg.Settings, adapter, audit: AuditLog,
                  limits: RiskLimits | None = None, primary_tf: str = "M15", htf_tf: str = "H4",
@@ -133,6 +143,8 @@ class Engine:
         self.chart_last = 0.0
         self.last_block = None   # why the last setup was not taken, for the analysis panel
         self.scanner_interval = 1  # seconds between market reads while the scanner is on
+        self._markup_sig = None       # last structure seen; the chart redraws only when it changes
+        self._markup_at = 0.0         # when the chart was last written (heartbeat so text never goes stale)
         self.scanner_last = 0
         self.last_setup_key = None
         self.last_scalp = None  # last scalp read, used for the live narration
@@ -307,14 +319,14 @@ class Engine:
         if not self.scanner_on:
             return
         now = self._now()
-        if self.chart_markup and now - self.chart_last >= 5:
-            self.chart_last = now
-            self.scalp(self.scanner_symbol, quiet=True)   # keeps the MT5 drawings and text live
-            self.chart_watchdog()
-        if now - self.scanner_last < self.scanner_interval:
+        if not (self.chart_markup or self.scanner_on):
+            return
+        # One read per tick. The read redraws the chart only when the structure changes or a spike appears.
+        result = self.scalp(self.scanner_symbol, quiet=True)
+        self.chart_watchdog()
+        if not self.scanner_on:
             return
         self.scanner_last = now
-        result = self.scalp(self.scanner_symbol)
         if not result.get("ok") or not result["scalp"]["valid"]:
             return
         s = result["scalp"]
@@ -525,13 +537,22 @@ class Engine:
             result = scalp_setup(series)
             self.last_scalp = result
             if self.chart_markup:
-                # The time stamp shows when the words were last made, so stale text is easy to spot.
                 tf = self._chart_focus(symbol, result)
                 levels = chart_levels_for(series[tf])
-                view = narrate(result, True, self.mode, True, focus=tf, trade_open=self._our_positions_open())
-                story = f"Updated {ny_clock(self._now())} ET. " + " ".join(view["lines"])
-                self._chart_write(lambda: self.chart.markup(symbol, levels, True, text=story, timeframe=tf))
-                self._report_drawing(tf, levels)
+                now = self._now()
+                sig = (symbol, tf, result.get("regime"), result.get("setup"),
+                       round(levels.get("swing_high") or 0, 2), round(levels.get("swing_low") or 0, 2),
+                       round(levels.get("equilibrium") or 0, 2), bool(result.get("valid")))
+                spike = _is_spike(series["M1"])
+                if sig != self._markup_sig or spike or now - self._markup_at >= 60 or quiet is False:
+                    self._markup_sig, self._markup_at = sig, now
+                    self.chart_last = now
+                    # The time stamp shows when the words were last made, so stale text is easy to spot.
+                    view = narrate(result, True, self.mode, True, focus=tf, trade_open=self._our_positions_open())
+                    prefix = "Spike on M1. " if spike else ""
+                    story = f"{prefix}Updated {ny_clock(now)} ET. " + " ".join(view["lines"])
+                    self._chart_write(lambda: self.chart.markup(symbol, levels, True, text=story, timeframe=tf))
+                    self._report_drawing(tf, levels)
             if not quiet:
                 self.emit("analysis", f"Scalp scan {symbol}: {result['reason']}", phase="IDLE",
                           data={"valid": result["valid"], "direction": result["direction"]})
