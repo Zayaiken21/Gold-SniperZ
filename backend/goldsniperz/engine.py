@@ -132,7 +132,7 @@ class Engine:
         self.chart_markup = False  # markup is off until you turn it on
         self.chart_last = 0.0
         self.last_block = None   # why the last setup was not taken, for the analysis panel
-        self.scanner_interval = 30
+        self.scanner_interval = 1  # seconds between market reads while the scanner is on
         self.scanner_last = 0
         self.last_setup_key = None
         self.last_scalp = None  # last scalp read, used for the live narration

@@ -382,7 +382,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
                     engine.scanner_tick()
                 except Exception:
                     log.exception("scanner tick failed")
-                time.sleep(5)
+                time.sleep(1)
 
         threading.Thread(target=loop, name="mt5-heartbeat", daemon=True).start()
 
