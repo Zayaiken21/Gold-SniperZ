@@ -824,3 +824,56 @@ a.btn { text-decoration: none; }
   .layout .ticket-panel[hidden] { display: none; }
 }
 .tabs { flex-wrap: wrap; }
+
+/* ===================================================================
+   Living background: drifting gradient art behind the whole app.
+   Panels light up under the cursor and lift slightly on hover.
+   =================================================================== */
+.bg-art { position: fixed; inset: -15%; z-index: -1; pointer-events: none; overflow: hidden;
+  transform: translate3d(calc(var(--px, 0) * -18px), calc(var(--py, 0) * -18px), 0); transition: transform 0.6s ease-out; }
+.bg-art i { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.85; will-change: transform; }
+.bg-art .b1 { width: 58vmax; height: 58vmax; left: -10%; top: -15%;
+  background: radial-gradient(circle, rgba(178, 107, 255, 0.85), rgba(178, 107, 255, 0) 65%);
+  animation: drift-a 26s ease-in-out infinite alternate; }
+.bg-art .b2 { width: 52vmax; height: 52vmax; right: -12%; top: 5%;
+  background: radial-gradient(circle, rgba(34, 230, 255, 0.7), rgba(34, 230, 255, 0) 65%);
+  animation: drift-b 32s ease-in-out infinite alternate; }
+.bg-art .b3 { width: 46vmax; height: 46vmax; left: 25%; bottom: -20%;
+  background: radial-gradient(circle, rgba(255, 63, 208, 0.6), rgba(255, 63, 208, 0) 65%);
+  animation: drift-c 38s ease-in-out infinite alternate; }
+.bg-art .b4 { width: 36vmax; height: 36vmax; left: 45%; top: 35%;
+  background: radial-gradient(circle, rgba(255, 197, 61, 0.45), rgba(255, 197, 61, 0) 65%);
+  animation: drift-d 22s ease-in-out infinite alternate; }
+.bg-art .sweep { inset: 0; border-radius: 0; filter: none; opacity: 0.35;
+  background: conic-gradient(from 0deg at 50% 50%, rgba(34, 230, 255, 0.0), rgba(178, 107, 255, 0.35), rgba(255, 63, 208, 0.0), rgba(255, 197, 61, 0.3), rgba(34, 230, 255, 0.0));
+  animation: spin-art 60s linear infinite; }
+@keyframes drift-a { to { transform: translate(18vmax, 12vmax) scale(1.15); } }
+@keyframes drift-b { to { transform: translate(-16vmax, 20vmax) scale(0.9); } }
+@keyframes drift-c { to { transform: translate(-12vmax, -14vmax) scale(1.2); } }
+@keyframes drift-d { to { transform: translate(10vmax, -18vmax) scale(0.85); } }
+@keyframes spin-art { to { transform: rotate(360deg); } }
+
+/* Cursor light on panels. Set by app.js from pointer position. */
+.glass, .panel {
+  background:
+    radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(34, 230, 255, 0.16), transparent 45%),
+    var(--glass);
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+}
+@media (hover: hover) {
+  .glass:hover, .panel:hover { transform: translateY(-2px); border-color: rgba(127, 243, 255, 0.7); }
+}
+.btn { transition: transform 0.15s ease, box-shadow 0.2s ease, border-color 0.2s ease, background 0.2s ease; }
+.btn:active:not(:disabled) { transform: scale(0.97); }
+.watch-row, .pos { transition: transform 0.25s ease, box-shadow 0.25s ease; }
+.watch-row:hover { transform: translateY(-3px) scale(1.01); }
+.tab:hover { box-shadow: 0 0 16px -4px rgba(34, 230, 255, 0.8); }
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-art i, .bg-art { animation: none !important; transition: none !important; }
+  .glass:hover, .panel:hover, .watch-row:hover { transform: none; }
+}
+
+/* Let the artwork show through the panels; blur keeps text readable. */
+:root { --glass: linear-gradient(160deg, rgba(22, 16, 56, 0.6), rgba(8, 8, 28, 0.68)); }
+.glass, .panel { -webkit-backdrop-filter: blur(12px) saturate(1.2); backdrop-filter: blur(12px) saturate(1.2); }

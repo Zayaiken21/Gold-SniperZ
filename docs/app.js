@@ -864,3 +864,30 @@ $("close-test-btn").addEventListener("click", async () => {
   }
 });
 
+
+// Living background and cursor interaction. Pointer moves light up the panel under the cursor
+// and shift the background a little; nothing here touches the trading state.
+(function artBackground() {
+  if (document.querySelector(".bg-art")) return;
+  const art = document.createElement("div");
+  art.className = "bg-art";
+  art.setAttribute("aria-hidden", "true");
+  art.innerHTML = '<i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i><i class="sweep"></i>';
+  document.body.prepend(art);
+  const root = document.documentElement;
+  let raf = 0;
+  window.addEventListener("pointermove", (e) => {
+    if (raf) return;
+    raf = requestAnimationFrame(() => {
+      raf = 0;
+      root.style.setProperty("--px", (e.clientX / window.innerWidth - 0.5).toFixed(3));
+      root.style.setProperty("--py", (e.clientY / window.innerHeight - 0.5).toFixed(3));
+      const panel = e.target.closest && e.target.closest(".glass, .panel");
+      if (panel) {
+        const r = panel.getBoundingClientRect();
+        panel.style.setProperty("--mx", `${e.clientX - r.left}px`);
+        panel.style.setProperty("--my", `${e.clientY - r.top}px`);
+      }
+    });
+  }, { passive: true });
+})();
