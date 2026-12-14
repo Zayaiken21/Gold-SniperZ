@@ -1002,27 +1002,22 @@ class Engine:
                     "target": target, "reason": result.get("reason", "paper trade opened"), "execution": result}
 
     def close_paper_trades(self) -> dict:
-        """PAPER only. Closes every open paper trade and every open demo position placed by GoldSniperZ."""
+        """PAPER only. Closes ONE open trade per press, oldest first, so each close is its own
+        action with its own feed line. Press again to close the next one."""
         with self._lock:
             if self.mode != cfg.PAPER:
                 return {"ok": False, "reason": "Only PAPER trades are closed here. Switch to PAPER first."}
-            closed, failed = 0, []
-            for row in self.audit.paper_open_positions():
-                res = self.close(row["ticket"], None, AuditLog.new_op_id())
-                if res.get("status") != "REJECTED" and res.get("ok", True) is not False:
-                    closed += 1
-                else:
-                    failed.append({"ticket": row["ticket"], "reason": res.get("reason", "not closed")})
+            targets = [row["ticket"] for row in self.audit.paper_open_positions()]
             if self.adapter.is_demo():
-                for pos in self.adapter.positions():
-                    if pos["magic"] != self.adapter.magic:
-                        continue
-                    res = self.close(pos["ticket"], None, AuditLog.new_op_id())
-                    if res.get("status") != "REJECTED" and res.get("ok", True) is not False:
-                        closed += 1
-                    else:
-                        failed.append({"ticket": pos["ticket"], "reason": res.get("reason", "not closed")})
-            return {"ok": not failed, "closed": closed, "failed": failed}
+                targets += [pos["ticket"] for pos in self.adapter.positions() if pos["magic"] == self.adapter.magic]
+            if not targets:
+                return {"ok": True, "closed": 0, "remaining": 0, "reason": "No open trades to close."}
+            ticket = targets[0]
+            res = self.close(ticket, None, AuditLog.new_op_id())
+            ok = res.get("status") != "REJECTED" and res.get("ok", True) is not False
+            return {"ok": ok, "closed": 1 if ok else 0, "ticket": ticket,
+                    "remaining": len(targets) - (1 if ok else 0),
+                    "reason": None if ok else res.get("reason", "not closed")}
 
     def _close_paper(self, paper: dict, key: str, op_id: str) -> dict:
         quote = self.adapter.quote(paper["symbol"]) if self.adapter.connected else None
