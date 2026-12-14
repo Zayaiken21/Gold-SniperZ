@@ -908,3 +908,26 @@ a.btn { text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   .bg-art .neurons .pulse, .bg-art .neurons .halo, .bg-art .neurons .soma, .bg-art .b5 { animation: none !important; }
 }
+
+/* ===================================================================
+   Interactive neurons: cursor lights, click ripple, bursts, glow.
+   =================================================================== */
+.bg-art .neurons .soma, .bg-art .neurons .halo { transform-box: fill-box; transform-origin: center; transition: transform 0.25s ease, opacity 0.25s ease; }
+.bg-art .neurons .soma.lit { transform: scale(2.2); opacity: 1; }
+.bg-art .neurons .halo.lit { transform: scale(2.6); opacity: 0.7; }
+.bg-art .neurons .pulse { animation-name: signal-flow; }
+.bg-art .neurons .pulse.burst { stroke-width: 4; opacity: 1; animation-duration: 0.9s !important; }
+.bg-art .neurons .ripple { animation: ripple-out 1.4s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+@keyframes ripple-out { from { transform: scale(0.2); opacity: 1; } to { transform: scale(26); opacity: 0; } }
+
+/* Panels let more of the network show through. */
+:root { --glass: linear-gradient(160deg, rgba(22, 16, 56, 0.48), rgba(8, 8, 28, 0.55)); }
+.glass, .panel { -webkit-backdrop-filter: blur(14px) saturate(1.35); backdrop-filter: blur(14px) saturate(1.35); }
+
+/* The watchlist scroller clipped the card glow into a box; give the glow room. */
+.watch-list { padding: 14px 10px; margin: -14px -10px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bg-art .neurons .ripple { display: none; }
+  .bg-art .neurons .pulse.burst { animation: none; }
+}
