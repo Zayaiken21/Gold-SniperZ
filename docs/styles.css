@@ -931,3 +931,134 @@ a.btn { text-decoration: none; }
   .bg-art .neurons .ripple { display: none; }
   .bg-art .neurons .pulse.burst { animation: none; }
 }
+
+/* ===================================================================
+   Visual layer v2 — richer gradients, living scenery, responsive buttons.
+   Visual only. No element ids, classes or behaviour are changed here, and
+   no hover effect changes an element's size, so nothing shifts on hover.
+   =================================================================== */
+
+/* The page gradient lives on <html>. <body> carries an inline background
+   in index.html, which would otherwise paint over it, so it is cleared. */
+html {
+  background:
+    radial-gradient(1100px 620px at 10% -10%, rgba(178, 107, 255, 0.24), transparent 62%),
+    radial-gradient(900px 600px at 95% 2%, rgba(34, 230, 255, 0.17), transparent 60%),
+    radial-gradient(1000px 700px at 50% 125%, rgba(255, 63, 208, 0.13), transparent 60%),
+    radial-gradient(700px 500px at 88% 70%, rgba(61, 255, 160, 0.07), transparent 65%),
+    linear-gradient(180deg, #070a1f 0%, #050816 55%, #03040d 100%);
+  background-color: #050816;
+  min-height: 100%;
+}
+body { background: transparent !important; }
+
+/* Panels: a faint top-lit gradient and a hairline highlight, so they read as
+   glass rather than flat tint. */
+.glass, .panel {
+  background:
+    linear-gradient(165deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0) 38%),
+    linear-gradient(160deg, rgba(22, 16, 56, 0.62), rgba(8, 8, 28, 0.7));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 0 0 1px rgba(34, 211, 238, 0.05),
+    0 26px 50px -30px rgba(0, 0, 0, 0.9);
+}
+
+/* ---------------------------------------------------------- buttons */
+/* Built to keep their size: only transform, shadow, colour and the sheen
+   change on hover. Borders stay 1px, so nothing moves. */
+.btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background-size: 200% 100%;
+  transform: translateZ(0);
+  transition: transform 0.18s ease, box-shadow 0.28s ease, border-color 0.28s ease,
+              background-position 0.5s ease, color 0.2s ease;
+}
+.btn::after {
+  content: "";
+  position: absolute; inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.22) 50%, transparent 68%);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    border-color: rgba(127, 243, 255, 0.75);
+    box-shadow: 0 6px 22px -6px rgba(34, 230, 255, 0.55), 0 0 0 1px rgba(127, 243, 255, 0.12) inset;
+    color: #ffffff;
+  }
+  .btn:hover:not(:disabled)::after { transform: translateX(120%); transition: transform 0.7s ease; }
+  .btn-primary:hover:not(:disabled) { background-position: 100% 0; }
+  .btn-danger:hover:not(:disabled) {
+    border-color: rgba(244, 63, 94, 0.95);
+    box-shadow: 0 6px 22px -6px rgba(244, 63, 94, 0.6);
+  }
+  .btn-warn:hover:not(:disabled) {
+    border-color: rgba(251, 191, 36, 0.9);
+    box-shadow: 0 6px 22px -6px rgba(251, 191, 36, 0.5);
+  }
+}
+.btn:active:not(:disabled) { transform: translateY(0) scale(0.975); }
+.btn-primary {
+  background-image: linear-gradient(120deg, rgba(34, 211, 238, 0.28), rgba(59, 130, 246, 0.34), rgba(167, 139, 250, 0.28));
+}
+.btn:focus-visible { outline: 2px solid rgba(127, 243, 255, 0.8); outline-offset: 2px; }
+
+/* Tabs get the same sheen and a small lift, without changing their box. */
+.tab { position: relative; overflow: hidden; isolation: isolate; transition: transform 0.18s ease, box-shadow 0.25s ease, color 0.2s ease; }
+.tab::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(105deg, transparent 32%, rgba(255, 255, 255, 0.16) 50%, transparent 68%);
+  transform: translateX(-120%);
+}
+@media (hover: hover) {
+  .tab:hover { transform: translateY(-1px); }
+  .tab:hover::after { transform: translateX(120%); transition: transform 0.6s ease; }
+}
+
+/* ---------------------------------------------------------- scenery */
+/* A slow conic aurora and a fine film grain sit over the colour clouds. Both
+   are decorative and stay behind the content (bg-art is z-index -1). */
+.bg-art::before {
+  content: "";
+  position: absolute; inset: -20%;
+  background: conic-gradient(from 200deg at 50% 50%,
+    rgba(34, 230, 255, 0) 0deg, rgba(34, 230, 255, 0.22) 55deg, rgba(178, 107, 255, 0.0) 120deg,
+    rgba(255, 63, 208, 0.20) 190deg, rgba(255, 197, 61, 0.0) 250deg, rgba(61, 255, 160, 0.16) 310deg,
+    rgba(34, 230, 255, 0) 360deg);
+  mix-blend-mode: screen;
+  opacity: 0.55;
+  filter: blur(40px);
+  animation: spin-art 90s linear infinite reverse;
+}
+.bg-art::after {
+  content: "";
+  position: absolute; inset: 0;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.9 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+/* Blur is the costliest effect here, so it is lighter on phones. */
+@media (max-width: 760px) {
+  .bg-art i { filter: blur(48px); }
+  .bg-art::before { filter: blur(28px); }
+}
+
+/* Motion is optional: honour the reduced-motion setting for all of v2. */
+@media (prefers-reduced-motion: reduce) {
+  .bg-art::before { animation: none !important; }
+  .btn::after, .tab::after { transition: none !important; }
+  .btn, .tab { transition: none !important; }
+}
+
+/* Phone width: the top-bar buttons must fit their labels, since buttons now
+   clip overflow. The emergency label is the widest, so it gets room first. */
+@media (max-width: 480px) {
+  #emergency-btn { min-width: 112px; padding-left: 8px; padding-right: 8px; }
+  #emergency-btn span { font-size: 11px; letter-spacing: 0.02em; }
+  .btn { white-space: normal; }
+}
