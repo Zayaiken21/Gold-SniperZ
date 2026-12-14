@@ -90,6 +90,7 @@ class TradeContext:
     daily_pnl_pct: float = 0.0
     drawdown_pct: float = 0.0
     emergency_stop: bool = False
+    market_note: str = ""
     mode: str = "ANALYSIS_ONLY"
     deviation_points: int = 0
 
@@ -125,7 +126,8 @@ def check_freshness(c: TradeContext):
     # Fail on a quote that is too old OR too far in the future (clock mismatch).
     if abs(age) > c.quote_max_age:
         return _fail(f"Quote time is {age:+.0f}s from this PC's clock (limit ±{c.quote_max_age:.0f}s). "
-                     "Check NT369_BROKER_UTC_OFFSET_HOURS in backend/.env")
+                     "If the quote is old, MT5 is not receiving ticks for this symbol: check it is in Market Watch and "
+                     "the terminal is connected. If the gap is a whole number of hours, check NT369_BROKER_UTC_OFFSET_HOURS.")
     return _ok(f"Quote is {age:.0f}s old")
 
 
@@ -148,7 +150,7 @@ def check_spread(c: TradeContext):
 
 def check_session(c: TradeContext):
     if not c.weekday_open:
-        return _fail("Outside weekday market hours")
+        return _fail(c.market_note or "Market closed.")
     allowed = set(c.limits.allowed_sessions)
     if allowed and not (c.session_active & allowed):
         return _fail(f"No allowed session active (active: {sorted(c.session_active) or 'none'})")

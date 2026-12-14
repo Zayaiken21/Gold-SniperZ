@@ -335,6 +335,8 @@ async function loadScanner() {
   $("signal-summary").textContent = s.enabled
     ? `Scanning ${s.symbol} every ${s.interval_seconds} seconds (${s.mode === "PAPER" ? "demo trades placed automatically" : s.mode === "LIVE" ? "alerts only, live orders need your click" : "analysis only"}).`
     : $("signal-summary").textContent;
+  // Market status is always shown: open, or when forex reopens in New York time.
+  if (s.market) $("signal-summary").textContent += ` ${s.market}`;
 }
 
 async function toggleScanner() {

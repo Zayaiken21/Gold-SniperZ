@@ -117,7 +117,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     adapter = adapter or MT5Adapter(settings)
     news_path = Path(os.getenv("NT369_NEWS_SOURCES", str(Path(__file__).resolve().parent.parent / "news_sources.json")))
     news = NewsService(load_sources(news_path))
-    engine = Engine(settings, adapter, audit, limits=RiskLimits(), news=news)
+    engine = Engine(settings, adapter, audit, limits=None, news=news)
     if start_background:
         # A restart always opens on the default pair, not the last one traded: send the MT5 chart back to XAUUSD.
         try:
@@ -289,6 +289,7 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
     def put_limits(body: RiskUpdate):
         try:
             engine.limits.update(body.updates)
+            engine.save_limits()
         except (ValueError, KeyError, TypeError) as exc:
             raise HTTPException(status_code=422, detail=str(exc))
         audit.record("risk_limits_changed", result="updated", payload=engine.limits.to_dict())

@@ -23,7 +23,9 @@ from . import config as cfg
 from .audit import AuditLog
 from .risk import LotSizing, RiskLimits, lot_on_step, reward_to_risk, size_position
 from .chart_bridge import ChartBridge
+from datetime import timedelta
 from .nytime import ny_clock, ny_datetime
+from .risk import load_limits, save_limits as write_limits
 from .scalp import chart_levels_for, chart_timeframe, focus_timeframe, narrate, scalp_setup
 from .manage import plan_stop
 from .smc import read_timeframes
@@ -115,6 +117,17 @@ def forex_open(ny: datetime) -> bool:
     return True
 
 
+def market_note(ny: datetime) -> str:
+    """Plain-language market status: open, or when forex reopens (Sunday 5:00 PM New York)."""
+    if forex_open(ny):
+        return "Market open."
+    days_ahead = {4: 2, 5: 1}.get(ny.weekday(), 0)   # Friday after close waits to Sunday; Saturday waits one day
+    opens = ny.replace(hour=17, minute=0, second=0, microsecond=0) + timedelta(days=days_ahead)
+    minutes_left = int((opens - ny).total_seconds()) // 60
+    hours, minutes = divmod(minutes_left, 60)
+    return f"Market closed. Reopens {opens:%a %b %d, %I:%M %p} ET (in {hours}h {minutes}m)."
+
+
 def _is_spike(m1: list) -> bool:
     """True when the newest 1-minute bar is much larger than the bars before it."""
     if len(m1) < 22:
@@ -134,7 +147,8 @@ class Engine:
         self.news = news  # optional NewsService: blocks new entries around high-impact releases
         self.audit = audit
         self._clock = clock or time.time
-        self.limits = limits or RiskLimits()
+        self._db_path = settings.db_path
+        self.limits = limits or load_limits(settings.db_path)
         self.primary_tf = primary_tf
         self.htf_tf = htf_tf
         self.strategy_enabled = frozenset(DEFAULT_ENABLED)
@@ -296,7 +310,8 @@ class Engine:
     def scanner_status(self) -> dict:
         return {"enabled": self.scanner_on, "auto_trade": self.scanner_on and self.mode == cfg.PAPER,
                 "symbol": self.scanner_symbol, "interval_seconds": self.scanner_interval,
-                "mode": self.mode, "last_setup": self.last_setup_key, "markup": self.chart_markup}
+                "mode": self.mode, "last_setup": self.last_setup_key, "markup": self.chart_markup,
+                "market": market_note(ny_datetime(self._clock()))}
 
     def scanner_set(self, enabled: bool, symbol: str | None = None) -> dict:
         """Start or stop the scanner on a symbol. In PAPER mode it places demo trades itself; in LIVE it only alerts."""
@@ -624,12 +639,19 @@ class Engine:
             return {"ok": True, "signal": sig.to_dict(), "structure": _jsonable(structure)}
 
     # ----------------------------------------------------------------- trading
+    def save_limits(self) -> None:
+        write_limits(self.limits, self._db_path)
+
     def _open_positions_for_mode(self) -> list[dict]:
         if self.mode == cfg.PAPER:
-            return [
-                {"symbol": p["symbol"], "side": p["side"], "volume": p["volume"], "ticket": p["ticket"]}
-                for p in self.audit.paper_open_positions()
-            ]
+            rows = [{"symbol": p["symbol"], "side": p["side"], "volume": p["volume"], "ticket": p["ticket"]}
+                    for p in self.audit.paper_open_positions()]
+            # Also count demo positions MT5 really holds, so an order sent to the broker is never missed.
+            known = {r["ticket"] for r in rows}
+            rows += [{"symbol": p["symbol"], "side": p["side"], "volume": p["volume"], "ticket": p["ticket"]}
+                     for p in self.adapter.positions()
+                     if p.get("magic") == self.adapter.magic and p["ticket"] not in known]
+            return rows
         return [{"symbol": p["symbol"], "side": p["side"], "volume": p["volume"], "ticket": p["ticket"]}
                 for p in self.adapter.positions()]
 
@@ -693,6 +715,7 @@ class Engine:
             session_active=session_flags(now),
             limits=self.limits,
             weekday_open=forex_open(ny_datetime(now)),
+            market_note=market_note(ny_datetime(now)),
             signal_direction=(req.side if req.source in ("scalp", "test") else (sig.direction if sig else None)),
             signal_valid=(True if req.source in ("scalp", "test") else (sig.valid if sig else False)),
             signal_age=(0.0 if req.source in ("scalp", "test") else ((now - sig.generated_at) if sig else None)),

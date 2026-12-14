@@ -166,3 +166,31 @@ def lot_on_step(lot: float, spec: SymbolSpec) -> bool:
         return False
     units = lot / spec.volume_step
     return abs(units - round(units)) < 1e-6
+
+
+def _limits_file(db_path: str):
+    import pathlib
+    return pathlib.Path(db_path).with_name("risk_limits.json")
+
+
+def load_limits(db_path: str) -> RiskLimits:
+    """Limits saved from the dashboard. A missing or unreadable file means the defaults."""
+    import json
+    limits = RiskLimits()
+    path = _limits_file(db_path)
+    if path.exists():
+        try:
+            limits.update(json.loads(path.read_text(encoding="utf-8")))
+        except (OSError, ValueError, KeyError, TypeError):
+            pass  # a bad file must never stop trading; defaults apply
+    return limits
+
+
+def save_limits(limits: RiskLimits, db_path: str) -> None:
+    """Write the limits beside the database so a restart keeps them."""
+    import json
+    path = _limits_file(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(limits.to_dict(), indent=2), encoding="utf-8")
+    tmp.replace(path)
