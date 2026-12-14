@@ -157,6 +157,7 @@ class Engine:
         self.scanner_interval = 1  # seconds between market reads while the scanner is on
         self._markup_sig = None       # last structure seen; the chart redraws only when it changes
         self._markup_at = 0.0         # when the chart was last written (heartbeat so text never goes stale)
+        self._last_scanner_order = -1e9  # when the scanner last sent an order; cooldown stops a burst of orders
         self.scanner_last = 0
         self.last_setup_key = None
         self.last_scalp = None  # last scalp read, used for the live narration
@@ -342,9 +343,13 @@ class Engine:
         if not result.get("ok") or not result["scalp"]["valid"]:
             return
         s = result["scalp"]
-        key = f"{self.scanner_symbol}:{s['direction']}:{s['entry']}"
+        # One setup = same symbol, direction and setup type for 5 minutes. The entry price moves a little
+        # every read, so keying on it would treat each second as a new setup.
+        key = f"{self.scanner_symbol}:{s['direction']}:{result.get('setup')}:{int(now // 300)}"
         if key == self.last_setup_key:
             return  # already handled this setup
+        if now - self._last_scanner_order < 15:
+            return  # let the last order show in the open-position count before another one
         self.last_setup_key = key
         self.emit("scanner", f"Setup ready: {s['direction']} {self.scanner_symbol} entry {s['entry']} "
                              f"stop {s['stop']} target {s['target']}", phase="IDLE", data=s)
@@ -359,6 +364,7 @@ class Engine:
         self.last_block = None
         if self.mode == cfg.PAPER:
             self.execute(req, key=AuditLog.new_op_id())
+            self._last_scanner_order = now
 
     def _chart_focus(self, symbol: str, result: dict) -> str:
         """Pick the timeframe the chart should show for what the agent is watching, and switch to it.
