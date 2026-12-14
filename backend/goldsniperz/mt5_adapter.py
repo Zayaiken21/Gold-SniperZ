@@ -193,6 +193,7 @@ class MT5Adapter:
     def quote(self, symbol: str) -> Quote | None:
         if not self.connected:
             return None
+        self._mt5.symbol_select(symbol, True)  # live ticks only flow for symbols in Market Watch
         tick = self._mt5.symbol_info_tick(symbol)
         if tick is None or tick.ask <= 0 or tick.bid <= 0:
             return None

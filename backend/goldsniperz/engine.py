@@ -103,6 +103,18 @@ class TradeRequest:
         self.source = source
 
 
+def forex_open(ny: datetime) -> bool:
+    """Forex trades from Sunday 5:00 PM New York time until Friday 5:00 PM. Holidays are not modelled."""
+    day, minutes = ny.weekday(), ny.hour * 60 + ny.minute
+    if day == 5:                       # Saturday
+        return False
+    if day == 6:                       # Sunday: opens at 17:00
+        return minutes >= 17 * 60
+    if day == 4:                       # Friday: closes at 17:00
+        return minutes < 17 * 60
+    return True
+
+
 def _is_spike(m1: list) -> bool:
     """True when the newest 1-minute bar is much larger than the bars before it."""
     if len(m1) < 22:
@@ -674,7 +686,7 @@ class Engine:
             quote_max_age=self.settings.quote_max_age_seconds,
             session_active=session_flags(now),
             limits=self.limits,
-            weekday_open=ny_datetime(now).weekday() < 5,
+            weekday_open=forex_open(ny_datetime(now)),
             signal_direction=(req.side if req.source in ("scalp", "test") else (sig.direction if sig else None)),
             signal_valid=(True if req.source in ("scalp", "test") else (sig.valid if sig else False)),
             signal_age=(0.0 if req.source in ("scalp", "test") else ((now - sig.generated_at) if sig else None)),

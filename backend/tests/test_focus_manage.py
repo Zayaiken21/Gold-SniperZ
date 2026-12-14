@@ -164,3 +164,13 @@ def test_spike_detector_flags_a_large_last_bar_only():
     assert eng._is_spike(flat) is False
     big = flat[:-1] + [type(flat[-1])(flat[-1].time, 100.0, 110.0, 99.0, 109.0)]
     assert eng._is_spike(big) is True
+
+
+def test_forex_hours_open_sunday_evening_and_close_friday_evening():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    from goldsniperz.engine import forex_open
+    ny = ZoneInfo("America/New_York")
+    assert forex_open(datetime(2026, 12, 13, 20, 44, tzinfo=ny)) is True   # Sunday evening
+    assert forex_open(datetime(2026, 12, 13, 12, 0, tzinfo=ny)) is False   # Sunday before 5 PM
+    assert forex_open(datetime(2026, 12, 12, 10, 0, tzinfo=ny)) is False   # Saturday
