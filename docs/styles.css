@@ -1062,3 +1062,91 @@ body { background: transparent !important; }
   #emergency-btn span { font-size: 11px; letter-spacing: 0.02em; }
   .btn { white-space: normal; }
 }
+
+/* ===================================================================
+   Visual layer v3 — colour blends and finish across the whole site.
+   Visual only: no ids, classes or behaviour change. Hover states keep
+   every box the same size, and motion respects reduced-motion below.
+   =================================================================== */
+
+/* A slowly drifting multi-colour blend behind the whole page. */
+html {
+  background-image:
+    radial-gradient(1000px 640px at 18% 8%, rgba(178, 107, 255, 0.26), transparent 62%),
+    radial-gradient(900px 620px at 84% 18%, rgba(34, 230, 255, 0.20), transparent 60%),
+    radial-gradient(1100px 700px at 60% 110%, rgba(255, 63, 208, 0.16), transparent 62%),
+    radial-gradient(800px 520px at 6% 92%, rgba(61, 255, 160, 0.10), transparent 64%),
+    linear-gradient(120deg, #070a1f 0%, #0b0f2e 32%, #120a2e 58%, #060918 100%);
+  background-size: 140% 140%, 140% 140%, 140% 140%, 140% 140%, 100% 100%;
+  animation: blend-drift 28s ease-in-out infinite alternate;
+}
+@keyframes blend-drift {
+  0%   { background-position: 0% 0%, 100% 0%, 50% 100%, 0% 100%, 0 0; }
+  100% { background-position: 100% 60%, 0% 40%, 30% 0%, 80% 20%, 0 0; }
+}
+
+/* Brand wordmark: the gold-to-magenta gradient runs through the letters. */
+.brand-name .gold {
+  background: linear-gradient(90deg, #fff2b8, #ffc53d 45%, #ff8a3d);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent; text-shadow: none;
+  filter: drop-shadow(0 0 10px rgba(255, 197, 61, 0.35));
+}
+.brand-name b {
+  background: linear-gradient(90deg, #22e6ff, #7f9dff 50%, #ff3fd0);
+  -webkit-background-clip: text; background-clip: text;
+  color: transparent; text-shadow: none;
+  filter: drop-shadow(0 0 12px rgba(34, 230, 255, 0.35));
+  background-size: 200% 100%;
+  animation: wordmark-shift 9s ease-in-out infinite alternate;
+}
+@keyframes wordmark-shift { to { background-position: 100% 0; } }
+
+/* Panels get a gradient hairline: the border is drawn by a masked layer so
+   the panel's own fill and content are untouched. */
+.glass::before {
+  content: "";
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(34, 230, 255, 0.55), rgba(178, 107, 255, 0.18) 45%, rgba(255, 63, 208, 0.5));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  pointer-events: none;
+  opacity: 0.65;
+  transition: opacity 0.3s ease;
+}
+@media (hover: hover) {
+  .glass:hover::before { opacity: 1; }
+}
+
+/* Section headings: a short gradient rule under each one. */
+h2 { position: relative; padding-bottom: 6px; }
+h2::after {
+  content: "";
+  position: absolute; left: 0; bottom: 0;
+  width: 28px; height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, #22e6ff, #b26bff, #ff3fd0);
+}
+
+/* Inputs and selects: a glow on focus in the same blend. */
+input:focus, select:focus, textarea:focus {
+  border-color: rgba(127, 243, 255, 0.75);
+  box-shadow: 0 0 0 3px rgba(34, 230, 255, 0.14), 0 0 18px -4px rgba(178, 107, 255, 0.45);
+}
+
+/* Active tab: a gradient underline that stays inside the tab. */
+.tab.active {
+  background:
+    linear-gradient(rgba(12, 14, 38, 0.85), rgba(12, 14, 38, 0.85)) padding-box,
+    linear-gradient(120deg, #22e6ff, #b26bff, #ff3fd0) border-box;
+  border-color: transparent;
+}
+
+/* Pills: a faint inner gradient so status chips read as lit. */
+.pill { background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0)); }
+
+@media (prefers-reduced-motion: reduce) {
+  html, .brand-name b { animation: none !important; }
+  .glass::before { transition: none; }
+}
