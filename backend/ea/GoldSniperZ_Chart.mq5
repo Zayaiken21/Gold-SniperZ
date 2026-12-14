@@ -319,7 +319,7 @@ void ClearDrawings()
    for(int i = ObjectsTotal(0, -1, -1) - 1; i >= 0; i--)
    {
       string n = ObjectName(0, i, -1, -1);
-      if(StringFind(n, PREFIX) == 0 && StringFind(n, "text_") < 0 && n != PREFIX + "live")
+      if(StringFind(n, PREFIX) == 0 && StringFind(n, "text_") < 0 && StringFind(n, "panel") < 0 && n != PREFIX + "live")
          ObjectDelete(0, n);
    }
    ChartRedraw();
@@ -433,6 +433,24 @@ int DrawExplanation(string text)
 
    for(int r = 0; r < rows; r++)
       MakeLabel(r, lines[r], x, y);
+
+   // Dark backing panel behind the explanation, so the words stay readable over the candles.
+   string panel = PREFIX + "panel";
+   if(ObjectFind(0, panel) < 0)
+   {
+      ObjectCreate(0, panel, OBJ_RECTANGLE_LABEL, 0, 0, 0);
+      ObjectSetInteger(0, panel, OBJPROP_CORNER, CORNER_LEFT_UPPER);
+      ObjectSetInteger(0, panel, OBJPROP_BORDER_TYPE, BORDER_FLAT);
+      ObjectSetInteger(0, panel, OBJPROP_COLOR, C'70,120,255');
+      ObjectSetInteger(0, panel, OBJPROP_BACK, false);
+      ObjectSetInteger(0, panel, OBJPROP_SELECTABLE, false);
+      ObjectSetInteger(0, panel, OBJPROP_ZORDER, 0);
+   }
+   ObjectSetInteger(0, panel, OBJPROP_BGCOLOR, C'6,8,26');
+   ObjectSetInteger(0, panel, OBJPROP_XDISTANCE, x - 8);
+   ObjectSetInteger(0, panel, OBJPROP_YDISTANCE, y - 4);
+   ObjectSetInteger(0, panel, OBJPROP_XSIZE, box_w);
+   ObjectSetInteger(0, panel, OBJPROP_YSIZE, box_h);
    return(rows);
 }
 
@@ -452,6 +470,7 @@ void MakeLabel(int row, string text, int x, int y)
       ObjectSetString(0, obj, OBJPROP_FONT, "Consolas");
    }
    ObjectSetString(0, obj, OBJPROP_TEXT, text);
+   ObjectSetInteger(0, obj, OBJPROP_ZORDER, 10);          // words sit above the backing panel
    ObjectSetInteger(0, obj, OBJPROP_XDISTANCE, x);
    ObjectSetInteger(0, obj, OBJPROP_YDISTANCE, y + row * 16);
 }
