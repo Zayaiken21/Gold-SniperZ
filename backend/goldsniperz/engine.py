@@ -1001,6 +1001,29 @@ class Engine:
             return {"ok": placed, "side": side, "symbol": symbol, "entry": entry, "stop": stop,
                     "target": target, "reason": result.get("reason", "paper trade opened"), "execution": result}
 
+    def close_all_trades(self) -> dict:
+        """Closes every open trade the agent placed, in one request: demo paper rows and our MT5
+        positions (demo or live). One click, one lock, and the orders go out back to back."""
+        with self._lock:
+            targets = [("paper", row) for row in self.audit.paper_open_positions()]
+            if self.adapter.connected:
+                targets += [("broker", pos) for pos in self.adapter.positions()
+                            if pos["magic"] == self.adapter.magic]
+            if not targets:
+                return {"ok": True, "closed": 0, "failed": 0, "remaining": 0, "reason": "No open trades to close."}
+            closed, failed = 0, []
+            for _kind, item in targets:
+                res = self.close(item["ticket"], None, AuditLog.new_op_id())
+                ok = res.get("status") != "REJECTED" and res.get("ok", True) is not False
+                if ok:
+                    closed += 1
+                else:
+                    failed.append({"ticket": item["ticket"], "reason": res.get("reason", "not closed")})
+            self.emit("trade", f"Closed {closed} trade(s) together" +
+                      (f"; {len(failed)} did not close" if failed else ""), phase="IDLE")
+            return {"ok": not failed, "closed": closed, "failed": len(failed), "remaining": len(failed),
+                    "reason": None if not failed else failed[0]["reason"]}
+
     def close_paper_trades(self) -> dict:
         """PAPER only. Closes ONE open trade per press, oldest first, so each close is its own
         action with its own feed line. Press again to close the next one."""

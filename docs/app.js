@@ -853,10 +853,10 @@ $("close-test-btn").addEventListener("click", async () => {
   btn.disabled = true;
   testTradeMessage("Closing paper trades...");
   try {
-    const res = await api("/api/test-trade/close", { method: "POST", body: {} });
+    const res = await api("/api/trades/close-all", { method: "POST", body: {} });
     if (res.closed === 0 && res.ok) testTradeMessage(res.reason || "No open trades to close.", "ok");
-    else if (res.ok) testTradeMessage(`Closed trade ${res.ticket}. ${res.remaining} still open. Press again for the next one.`, "ok");
-    else testTradeMessage(`Trade not closed: ${res.reason || "unknown reason"}`, "warn");
+    else if (res.ok) testTradeMessage(`Closed ${res.closed} trade(s) together.`, "ok");
+    else testTradeMessage(`Closed ${res.closed}; ${res.failed} did not close: ${res.reason || "unknown reason"}`, "warn");
   } catch (err) {
     testTradeMessage(`Close failed: ${err.message}`, "error");
   } finally {

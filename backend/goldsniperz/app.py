@@ -330,7 +330,11 @@ def create_app(settings: cfg.Settings | None = None, adapter=None, audit: AuditL
 
     @app.post("/api/test-trade/close", dependencies=[Depends(write_guard)])
     def test_trade_close():
-        return engine.close_paper_trades()
+        return engine.close_all_trades()
+
+    @app.post("/api/trades/close-all", dependencies=[Depends(write_guard)])
+    def close_all():
+        return engine.close_all_trades()
 
     @app.post("/api/emergency-stop", dependencies=[Depends(write_guard)])
     def emergency(body: EmergencyRequest):
